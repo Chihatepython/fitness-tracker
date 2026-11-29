@@ -144,7 +144,9 @@ watch(exerciseGroups, (groups) => {
                 :key="trainingSet.id"
                 class="set-stack"
                 :class="{ 'set-stack--extra': workout.hasPlan && index >= group.planned }"
-                :aria-label="`${formatWeight(trainingSet.weightKg)}公斤，${trainingSet.reps}次`"
+                :aria-label="trainingSet.bodyWeightKg === undefined
+                  ? `${formatWeight(trainingSet.weightKg)}公斤，${trainingSet.reps}次`
+                  : `自重${formatWeight(trainingSet.bodyWeightKg)}公斤，负重${formatWeight(trainingSet.weightKg)}公斤，${trainingSet.reps}次`"
               >
                 <b>{{ formatWeight(trainingSet.weightKg) }}</b>
                 <small>{{ trainingSet.reps }}</small>
@@ -175,7 +177,12 @@ watch(exerciseGroups, (groups) => {
               :class="{ 'has-delete-action': deleteMode }"
             >
               <span>第 {{ trainingSetIndex + 1 }} 组</span>
-              <strong>{{ formatWeight(trainingSet.weightKg) }} kg × {{ trainingSet.reps }}</strong>
+              <div>
+                <strong>{{ trainingSet.bodyWeightKg === undefined ? '' : '负重 ' }}{{ formatWeight(trainingSet.weightKg) }} kg × {{ trainingSet.reps }}</strong>
+                <small v-if="trainingSet.bodyWeightKg !== undefined" class="set-body-weight">
+                  自重 {{ formatWeight(trainingSet.bodyWeightKg) }} kg
+                </small>
+              </div>
               <span class="rir-value">RIR {{ trainingSet.rir }}</span>
               <button
                 v-if="deleteMode"
@@ -428,6 +435,11 @@ watch(exerciseGroups, (groups) => {
   color: #26352c;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.set-body-weight {
+  display: block;
+  font-size: var(--text-caption);
 }
 
 .rir-value {

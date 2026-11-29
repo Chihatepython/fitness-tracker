@@ -20,6 +20,7 @@ type ExerciseDefinition = {
   id: string
   name: string
   bodyPart: BodyPart
+  recordsBodyWeight?: boolean
   muscleWeights?: MuscleWeights
 }
 
@@ -376,6 +377,7 @@ export const EXERCISES = [
     id: 'quadDominantBulgarianSplitSquat',
     name: '保加利亚分腿蹲（股四头肌主导）',
     bodyPart: '腿',
+    recordsBodyWeight: true,
     muscleWeights: {
       股四头肌: 1,
       腘绳肌: 0.25,
@@ -388,6 +390,7 @@ export const EXERCISES = [
     id: 'gluteDominantBulgarianSplitSquat',
     name: '保加利亚分腿蹲（臀部主导）',
     bodyPart: '腿',
+    recordsBodyWeight: true,
     muscleWeights: {
       股四头肌: 0.5,
       腘绳肌: 0.5,
@@ -480,11 +483,20 @@ export const EXERCISE_BODY_PARTS = Object.fromEntries(
   EXERCISES.map((exercise) => [exercise.id, exercise.bodyPart]),
 ) as Record<ExerciseId, BodyPart>
 
+export function recordsExerciseBodyWeight(exerciseId: ExerciseId): boolean {
+  return EXERCISES.some(
+    (exercise) =>
+      exercise.id === exerciseId && 'recordsBodyWeight' in exercise && exercise.recordsBodyWeight,
+  )
+}
+
 export interface TrainingSet {
   id: string
   date: string
   exerciseId: ExerciseId
+  /** External load in kg, excluding body weight. */
   weightKg: number
+  bodyWeightKg?: number
   reps: number
   rir: number
   createdAt?: number
@@ -557,12 +569,13 @@ function dispatchTrainingDataChanged(): void {
   window.dispatchEvent(new Event(TRAINING_DATA_CHANGED_EVENT))
 }
 
-function areStoredTrainingSetsEqual(left: TrainingSet, right: TrainingSet): boolean {
+export function areStoredTrainingSetsEqual(left: TrainingSet, right: TrainingSet): boolean {
   return (
     left.id === right.id &&
     left.date === right.date &&
     left.exerciseId === right.exerciseId &&
     left.weightKg === right.weightKg &&
+    left.bodyWeightKg === right.bodyWeightKg &&
     left.reps === right.reps &&
     left.rir === right.rir &&
     (left.createdAt ?? null) === (right.createdAt ?? null)
@@ -593,6 +606,13 @@ function validateTrainingSet(trainingSet: TrainingSet): void {
 
   if (!Number.isFinite(trainingSet.weightKg) || trainingSet.weightKg < 0) {
     throw new Error('重量必须是非负数字')
+  }
+
+  if (
+    trainingSet.bodyWeightKg !== undefined &&
+    (!Number.isFinite(trainingSet.bodyWeightKg) || trainingSet.bodyWeightKg <= 0)
+  ) {
+    throw new Error('自重必须是大于 0 的数字')
   }
 
   if (!Number.isInteger(trainingSet.reps) || trainingSet.reps < 1) {
@@ -627,6 +647,7 @@ export function parseTrainingSetImport(value: unknown): TrainingSet[] {
       typeof record.date !== 'string' ||
       typeof record.exerciseId !== 'string' ||
       typeof record.weightKg !== 'number' ||
+      (record.bodyWeightKg !== undefined && typeof record.bodyWeightKg !== 'number') ||
       typeof record.reps !== 'number' ||
       typeof record.rir !== 'number' ||
       (record.createdAt !== undefined && typeof record.createdAt !== 'number')
@@ -643,6 +664,7 @@ export function parseTrainingSetImport(value: unknown): TrainingSet[] {
       rir: record.rir,
     }
 
+    if (record.bodyWeightKg !== undefined) trainingSet.bodyWeightKg = record.bodyWeightKg
     if (record.createdAt !== undefined) trainingSet.createdAt = record.createdAt
 
     try {

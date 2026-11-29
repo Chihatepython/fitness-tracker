@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 import ExerciseWeightsDialog from '@/components/ExerciseWeightsDialog.vue'
 import { usePageScrollLock } from '@/composables/usePageScrollLock'
@@ -10,6 +10,7 @@ import {
   addTrainingSet,
   createTrainingSetId,
   getAllTrainingSets,
+  recordsExerciseBodyWeight,
   type BodyPart,
   type ExerciseId,
   type TrainingSet,
@@ -36,14 +37,8 @@ type MuscleWeightEntry = {
   weight: number
 }
 
-type NumericField = 'weightKg' | 'reps' | 'rir'
+type NumericField = 'bodyWeightKg' | 'weightKg' | 'reps' | 'rir'
 type AddSetPanelMode = 'classic' | 'alternate'
-
-const numericFields = [
-  { field: 'weightKg', label: '重量', unit: 'kg' },
-  { field: 'reps', label: '次数', unit: '次' },
-  { field: 'rir', label: 'RIR', unit: '' },
-] as const
 
 const ADD_SET_PANEL_MODE_KEY = 'fitness-tracker:add-set-panel-mode'
 const HISTORY_SLOT_COUNT = 4
@@ -53,10 +48,16 @@ const keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 const dialog = ref<HTMLDialogElement>()
 const date = ref('')
 const exerciseId = ref<ExerciseId>(DEFAULT_EXERCISE_ID)
-const weightKg = ref('')
-const reps = ref('')
-const rir = ref('')
+const numericValues = reactive<Record<NumericField, string>>({
+  bodyWeightKg: '',
+  weightKg: '',
+  reps: '',
+  rir: '',
+})
 const activeNumericField = ref<NumericField>('weightKg')
+const isDecimalField = computed(
+  () => activeNumericField.value === 'weightKg' || activeNumericField.value === 'bodyWeightKg',
+)
 const shouldReplaceActiveValue = ref(true)
 const errorMessage = ref('')
 const isSaving = ref(false)
@@ -78,6 +79,24 @@ const selectedMuscleWeights = computed<MuscleWeightEntry[]>(() => {
 const selectedExerciseName = computed(
   () => EXERCISES.find((exercise) => exercise.id === exerciseId.value)?.name ?? '',
 )
+
+const recordsBodyWeight = computed(() => recordsExerciseBodyWeight(exerciseId.value))
+const numericFields = computed(() => {
+  const weightField = {
+    field: 'weightKg',
+    label: recordsBodyWeight.value ? '负重' : '重量',
+    unit: 'kg',
+  } as const
+  const otherFields = [
+    weightField,
+    { field: 'reps', label: '次数', unit: '次' },
+    { field: 'rir', label: 'RIR', unit: '' },
+  ] as const
+
+  return recordsBodyWeight.value
+    ? [{ field: 'bodyWeightKg', label: '自重', unit: 'kg' } as const, ...otherFields]
+    : otherFields
+})
 
 const activePanelNumber = computed(() => (activePanelMode.value === 'classic' ? 1 : 2))
 
@@ -105,31 +124,39 @@ const currentExerciseHistory = computed(() =>
 )
 
 const numericRows = computed(() =>
-  numericFields.map((row) => {
-    const values = [...new Set(currentExerciseHistory.value.map((set) => set[row.field]))]
+  numericFields.value.map((row) => {
+    const recordedValues = currentExerciseHistory.value
+      .map((set) => set[row.field])
+      .filter((value) => value !== undefined)
+    const values = [...new Set(recordedValues)]
     const history = Array.from({ length: HISTORY_SLOT_COUNT }, (_, index) => values.at(index))
     return { ...row, history }
   }),
 )
 
 function prefillNumericFields(set?: TrainingSet): void {
-  weightKg.value = set ? String(set.weightKg) : ''
-  reps.value = set ? String(set.reps) : ''
-  rir.value = set ? String(set.rir) : ''
+  for (const field of ['bodyWeightKg', 'weightKg', 'reps', 'rir'] as const) {
+    const value = set?.[field]
+    numericValues[field] = value === undefined ? '' : String(value)
+  }
   shouldReplaceActiveValue.value = true
 }
 
 function prefillFromSelectedDate(): void {
   const sameDaySet = currentExerciseHistory.value.find((set) => set.date === date.value)
   prefillNumericFields(sameDaySet)
-  activeNumericField.value = sameDaySet ? 'reps' : 'weightKg'
+  if (recordsBodyWeight.value && !numericValues.bodyWeightKg) {
+    activeNumericField.value = 'bodyWeightKg'
+  } else {
+    activeNumericField.value = sameDaySet ? 'reps' : 'weightKg'
+  }
 }
 
 watch([exerciseId, date], () => {
   if (!dialog.value?.open) return
 
   prefillFromSelectedDate()
-  if (activeNumericField.value === 'weightKg') focusNumericField('weightKg')
+  if (activeNumericField.value !== 'reps') focusNumericField(activeNumericField.value)
 })
 
 function getSavedPanelMode(): AddSetPanelMode {
@@ -178,7 +205,7 @@ async function open(preselectedExerciseId?: ExerciseId): Promise<void> {
   selectedBodyPart.value = preselected?.bodyPart ?? EXERCISES[0].bodyPart
   trainingHistory.value = []
   prefillNumericFields()
-  activeNumericField.value = 'weightKg'
+  activeNumericField.value = recordsBodyWeight.value ? 'bodyWeightKg' : 'weightKg'
   errorMessage.value = ''
   isWeightsDialogOpen.value = false
 
@@ -223,25 +250,12 @@ function close(): void {
   unlockPageScroll()
 }
 
-function getNumericValue(field: NumericField): string {
-  if (field === 'weightKg') return weightKg.value
-  if (field === 'reps') return reps.value
-
-  return rir.value
-}
-
 function getActiveValue(): string {
-  return getNumericValue(activeNumericField.value)
+  return numericValues[activeNumericField.value]
 }
 
 function setActiveValue(value: string): void {
-  if (activeNumericField.value === 'weightKg') {
-    weightKg.value = value
-  } else if (activeNumericField.value === 'reps') {
-    reps.value = value
-  } else {
-    rir.value = value
-  }
+  numericValues[activeNumericField.value] = value
 }
 
 function activateNumericField(field: NumericField): void {
@@ -275,7 +289,7 @@ function enterDigit(digit: string): void {
 }
 
 function enterDecimalPoint(): void {
-  if (activeNumericField.value !== 'weightKg') return
+  if (!isDecimalField.value) return
 
   if (shouldReplaceActiveValue.value) {
     setActiveValue('0.')
@@ -295,8 +309,15 @@ function clearActiveValue(): void {
 async function save(): Promise<void> {
   errorMessage.value = ''
 
-  if (!weightKg.value || !reps.value || !rir.value) {
-    errorMessage.value = '请填写重量、次数和 RIR'
+  if (
+    !numericValues.weightKg ||
+    !numericValues.reps ||
+    !numericValues.rir ||
+    (recordsBodyWeight.value && !numericValues.bodyWeightKg)
+  ) {
+    errorMessage.value = recordsBodyWeight.value
+      ? '请填写自重、负重、次数和 RIR；没有额外负重时填 0'
+      : '请填写重量、次数和 RIR'
     return
   }
 
@@ -307,9 +328,10 @@ async function save(): Promise<void> {
       id: createTrainingSetId(),
       date: date.value,
       exerciseId: exerciseId.value,
-      weightKg: Number(weightKg.value),
-      reps: Number(reps.value),
-      rir: Number(rir.value),
+      weightKg: Number(numericValues.weightKg),
+      ...(recordsBodyWeight.value ? { bodyWeightKg: Number(numericValues.bodyWeightKg) } : {}),
+      reps: Number(numericValues.reps),
+      rir: Number(numericValues.rir),
     })
 
     emit('saved')
@@ -410,48 +432,25 @@ defineExpose({ open })
         </div>
 
         <div v-if="activePanelMode === 'classic'" class="field-row">
-          <label :class="{ 'active-field': activeNumericField === 'weightKg' }">
-            <span>重量（kg）</span>
+          <label
+            v-for="row in numericFields"
+            :key="row.field"
+            :class="{
+              'active-field': activeNumericField === row.field,
+              'classic-body-weight': row.field === 'bodyWeightKg',
+            }"
+          >
+            <span>{{ row.label }}{{ row.unit === 'kg' ? '（kg）' : '' }}</span>
             <input
-              v-model="weightKg"
-              data-numeric-field="weightKg"
+              :value="numericValues[row.field]"
+              :data-numeric-field="row.field"
               type="text"
               inputmode="none"
               placeholder="—"
               readonly
               required
-              @focus="activateNumericField('weightKg')"
-              @click="activateNumericField('weightKg')"
-            />
-          </label>
-
-          <label :class="{ 'active-field': activeNumericField === 'reps' }">
-            <span>次数</span>
-            <input
-              v-model="reps"
-              data-numeric-field="reps"
-              type="text"
-              inputmode="none"
-              placeholder="—"
-              readonly
-              required
-              @focus="activateNumericField('reps')"
-              @click="activateNumericField('reps')"
-            />
-          </label>
-
-          <label :class="{ 'active-field': activeNumericField === 'rir' }">
-            <span>RIR</span>
-            <input
-              v-model="rir"
-              data-numeric-field="rir"
-              type="text"
-              inputmode="none"
-              placeholder="—"
-              readonly
-              required
-              @focus="activateNumericField('rir')"
-              @click="activateNumericField('rir')"
+              @focus="activateNumericField(row.field)"
+              @click="activateNumericField(row.field)"
             />
           </label>
         </div>
@@ -463,7 +462,7 @@ defineExpose({ open })
             >
               <span>{{ row.label }}</span>
               <input
-                :value="getNumericValue(row.field)"
+                :value="numericValues[row.field]"
                 :data-numeric-field="row.field"
                 type="text"
                 inputmode="none"
@@ -473,7 +472,7 @@ defineExpose({ open })
                 @focus="activateNumericField(row.field)"
                 @click="activateNumericField(row.field)"
               />
-              <span v-if="row.field === 'weightKg'" class="alternate-input-unit" aria-hidden="true">
+              <span v-if="row.unit === 'kg'" class="alternate-input-unit" aria-hidden="true">
                 kg
               </span>
             </label>
@@ -505,7 +504,7 @@ defineExpose({ open })
           <button
             class="decimal-key"
             type="button"
-            :disabled="activeNumericField !== 'weightKg'"
+            :disabled="!isDecimalField"
             aria-label="小数点"
             @click="enterDecimalPoint"
           >
@@ -779,6 +778,10 @@ input[readonly]::placeholder {
   display: grid;
   grid-template-columns: 1.35fr 1fr 0.8fr;
   gap: 10px;
+}
+
+.classic-body-weight {
+  grid-column: 1 / -1;
 }
 
 .alternate-fields {

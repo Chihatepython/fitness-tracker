@@ -17,7 +17,7 @@ import {
 import { supabase } from '@/lib/supabase'
 
 const CLOUD_COLUMNS =
-  'id,user_id,exercise_id,training_date,weight_kg,reps,rir,performed_at,created_at,updated_at,deleted_at,version,device_id'
+  'id,user_id,exercise_id,training_date,weight_kg,body_weight_kg,reps,rir,performed_at,created_at,updated_at,deleted_at,version,device_id'
 const DEVICE_ID_KEY = 'fitness-tracker:sync-device-id'
 const INSERT_BATCH_SIZE = 100
 const READ_PAGE_SIZE = 500
@@ -28,6 +28,7 @@ interface CloudTrainingSetRow {
   exercise_id: string
   training_date: string
   weight_kg: number | string
+  body_weight_kg: number | string | null
   reps: number
   rir: number
   performed_at: string | null
@@ -44,6 +45,7 @@ interface CloudTrainingSetWrite {
   exercise_id: string
   training_date: string
   weight_kg: number
+  body_weight_kg: number | null
   reps: number
   rir: number
   performed_at: string | null
@@ -102,6 +104,7 @@ function getLocalTrainingSet(row: CloudTrainingSetRow): TrainingSet | undefined 
     date: row.training_date,
     exerciseId: row.exercise_id as TrainingSet['exerciseId'],
     weightKg: Number(row.weight_kg),
+    ...(row.body_weight_kg == null ? {} : { bodyWeightKg: Number(row.body_weight_kg) }),
     reps: Number(row.reps),
     rir: Number(row.rir),
     ...(Number.isFinite(createdAt) ? { createdAt } : {}),
@@ -112,11 +115,13 @@ function areCloudAndLocalRecordsEqual(row: CloudTrainingSetRow, trainingSet: Tra
   if (row.deleted_at) return false
 
   const remoteCreatedAt = Date.parse(row.performed_at ?? row.created_at)
+  const remoteBodyWeightKg = row.body_weight_kg == null ? undefined : Number(row.body_weight_kg)
 
   return (
     row.exercise_id === trainingSet.exerciseId &&
     row.training_date === trainingSet.date &&
     Number(row.weight_kg) === trainingSet.weightKg &&
+    remoteBodyWeightKg === trainingSet.bodyWeightKg &&
     Number(row.reps) === trainingSet.reps &&
     Number(row.rir) === trainingSet.rir &&
     (!trainingSet.createdAt || remoteCreatedAt === trainingSet.createdAt)
@@ -136,6 +141,7 @@ function toCloudInsert(
     exercise_id: trainingSet.exerciseId,
     training_date: trainingSet.date,
     weight_kg: trainingSet.weightKg,
+    body_weight_kg: trainingSet.bodyWeightKg ?? null,
     reps: trainingSet.reps,
     rir: trainingSet.rir,
     performed_at: performedAt,
@@ -150,6 +156,7 @@ function toCloudUpdate(trainingSet: TrainingSet, deviceId: string) {
     exercise_id: trainingSet.exerciseId,
     training_date: trainingSet.date,
     weight_kg: trainingSet.weightKg,
+    body_weight_kg: trainingSet.bodyWeightKg ?? null,
     reps: trainingSet.reps,
     rir: trainingSet.rir,
     performed_at: trainingSet.createdAt ? new Date(trainingSet.createdAt).toISOString() : null,

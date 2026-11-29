@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
+  areStoredTrainingSetsEqual,
   deleteTrainingSet,
   getAllTrainingSets,
   getTrainingSetsByDate,
@@ -408,18 +409,6 @@ export function useTrainingDashboard() {
     }
   }
 
-  function areTrainingSetsEqual(left: TrainingSet, right: TrainingSet): boolean {
-    return (
-      left.id === right.id &&
-      left.date === right.date &&
-      left.exerciseId === right.exerciseId &&
-      left.weightKg === right.weightKg &&
-      left.reps === right.reps &&
-      left.rir === right.rir &&
-      (left.createdAt ?? null) === (right.createdAt ?? null)
-    )
-  }
-
   async function importTrainingRecords(file: File): Promise<void> {
     if (isImporting.value) return
 
@@ -444,7 +433,7 @@ export function useTrainingDashboard() {
       const changedCount = importedTrainingSets.filter((trainingSet) => {
         const currentTrainingSet = currentById.get(trainingSet.id)
 
-        return currentTrainingSet && !areTrainingSetsEqual(currentTrainingSet, trainingSet)
+        return currentTrainingSet && !areStoredTrainingSetsEqual(currentTrainingSet, trainingSet)
       }).length
       const shouldImport = window.confirm(
         [
