@@ -9,13 +9,11 @@ const props = defineProps<{
   trainingSetCount: number
   isLoading: boolean
   error: string
-  deleteMode: boolean
   planWarning?: string
 }>()
 
 const emit = defineEmits<{
-  toggleDeleteMode: []
-  requestDelete: [trainingSet: TrainingSet]
+  editSet: [trainingSet: TrainingSet, groupNumber: number]
   addPlannedSet: [exerciseId: TrainingSet['exerciseId']]
 }>()
 
@@ -50,18 +48,6 @@ function toggleGroup(exerciseId: TrainingSet['exerciseId']): void {
   expandedExerciseIds.value = nextExpandedExerciseIds
 }
 
-watch(
-  () => props.deleteMode,
-  (deleteMode) => {
-    if (!deleteMode) return
-    expandedExerciseIds.value = new Set(
-      exerciseGroups.value
-        .filter((group) => group.trainingSets.length)
-        .map((group) => group.exerciseId),
-    )
-  },
-)
-
 watch(exerciseGroups, (groups) => {
   const availableExerciseIds = new Set(
     groups.filter((group) => group.trainingSets.length).map((group) => group.exerciseId),
@@ -79,25 +65,11 @@ watch(exerciseGroups, (groups) => {
     </header>
 
     <div class="dashboard-card">
-      <div v-if="!isLoading" class="today-heading-actions">
-        <div class="today-counts">
-          <span class="training-count"
-            >已训练 <b>{{ trainingSetCount }}</b> 组</span
-          >
-          <span v-if="workout.hasPlan" class="training-count plan-progress">
-            计划内 <b>{{ workout.completedCount }}</b> / {{ workout.plannedCount }} 组
-          </span>
-        </div>
-        <button
-          v-if="trainingSetCount"
-          class="delete-mode-button"
-          type="button"
-          :aria-label="deleteMode ? '关闭删除模式' : '开启删除模式'"
-          :aria-pressed="deleteMode"
-          @click="emit('toggleDeleteMode')"
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+      <div v-if="!isLoading" class="today-counts">
+        <span class="training-count">已训练 <b>{{ trainingSetCount }}</b> 组</span>
+        <span v-if="workout.hasPlan" class="training-count plan-progress">
+          计划内 <b>{{ workout.completedCount }}</b> / {{ workout.plannedCount }} 组
+        </span>
       </div>
 
       <p v-if="planWarning" class="today-plan-warning" role="status">{{ planWarning }}</p>
@@ -170,32 +142,27 @@ watch(exerciseGroups, (groups) => {
             :id="`exercise-details-${group.exerciseId}`"
             class="set-details"
           >
-            <div
+            <button
               v-for="(trainingSet, trainingSetIndex) in group.trainingSets"
               :key="trainingSet.id"
               class="set-detail-row"
-              :class="{ 'has-delete-action': deleteMode }"
+              type="button"
+              aria-haspopup="dialog"
+              @click="emit('editSet', trainingSet, trainingSetIndex + 1)"
             >
               <span>第 {{ trainingSetIndex + 1 }} 组</span>
-              <div>
-                <strong>{{ trainingSet.bodyWeightKg === undefined ? '' : '负重 ' }}{{ formatWeight(trainingSet.weightKg) }} kg × {{ trainingSet.reps }}</strong>
+              <span>
+                <strong>
+                  {{ trainingSet.bodyWeightKg === undefined ? '' : '负重 ' }}{{ formatWeight(trainingSet.weightKg) }}
+                  kg × {{ trainingSet.reps }}
+                </strong>
                 <small v-if="trainingSet.bodyWeightKg !== undefined" class="set-body-weight">
                   自重 {{ formatWeight(trainingSet.bodyWeightKg) }} kg
                 </small>
-              </div>
+              </span>
               <span class="rir-value">RIR {{ trainingSet.rir }}</span>
-              <button
-                v-if="deleteMode"
-                class="delete-record-button"
-                type="button"
-                :aria-label="`删除${EXERCISE_NAMES[trainingSet.exerciseId]}第${trainingSetIndex + 1}组`"
-                @click="emit('requestDelete', trainingSet)"
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
-                </svg>
-              </button>
-            </div>
+              <span class="set-detail-chevron" aria-hidden="true">›</span>
+            </button>
           </div>
         </li>
       </ul>
@@ -208,12 +175,6 @@ watch(exerciseGroups, (groups) => {
 </template>
 
 <style scoped>
-.today-heading-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .today-counts {
   display: flex;
   align-items: center;
@@ -234,33 +195,6 @@ watch(exerciseGroups, (groups) => {
   margin: 8px 0 0;
   color: #785831;
   font-size: var(--text-caption);
-}
-
-.delete-mode-button {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  padding: 0 0 2px;
-  border: 1px solid #d5ddd1;
-  border-radius: var(--radius-circle);
-  background: #fff;
-  color: #738078;
-  font-size: var(--text-title);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.delete-mode-button[aria-pressed='true'] {
-  border-color: #e3a8a8;
-  background: #fde8e8;
-  color: #a52d2d;
-}
-
-.delete-mode-button:focus-visible,
-.delete-record-button:focus-visible {
-  outline: 3px solid rgb(165 45 45 / 22%);
-  outline-offset: 2px;
 }
 
 .records-status,
@@ -418,17 +352,29 @@ watch(exerciseGroups, (groups) => {
 
 .set-detail-row {
   display: grid;
-  min-height: 42px;
-  grid-template-columns: 52px 1fr 55px;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: 52px minmax(0, 1fr) 55px 10px;
   align-items: center;
   gap: 6px;
+  padding: 3px 0;
+  border: 0;
   border-top: 1px solid #edf0ea;
+  background: transparent;
   color: #718078;
+  text-align: left;
+  font: inherit;
   font-size: var(--text-body);
+  cursor: pointer;
 }
 
-.set-detail-row.has-delete-action {
-  grid-template-columns: 52px 1fr 55px 34px;
+.set-detail-row:active {
+  background: #f5f8f3;
+}
+
+.set-detail-row:focus-visible {
+  outline: 3px solid rgb(70 99 77 / 25%);
+  outline-offset: -3px;
 }
 
 .set-detail-row strong {
@@ -447,27 +393,9 @@ watch(exerciseGroups, (groups) => {
   color: #718078;
 }
 
-.delete-record-button {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid #ecc5c5;
-  border-radius: var(--radius-sm);
-  background: #fff1f1;
-  color: #ad3535;
-  cursor: pointer;
-}
-
-.delete-record-button svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
+.set-detail-chevron {
+  text-align: right;
+  font-size: var(--text-control);
 }
 
 .records-empty {
@@ -506,11 +434,7 @@ watch(exerciseGroups, (groups) => {
   }
 
   .set-detail-row {
-    grid-template-columns: 48px 1fr 50px;
-  }
-
-  .set-detail-row.has-delete-action {
-    grid-template-columns: 48px 1fr 50px 32px;
+    grid-template-columns: 48px minmax(0, 1fr) 50px 10px;
   }
 }
 </style>

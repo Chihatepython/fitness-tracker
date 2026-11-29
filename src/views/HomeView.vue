@@ -4,24 +4,18 @@ import { useRoute } from 'vue-router'
 
 import AddSetDialog from '@/components/AddSetDialog.vue'
 import CloudSyncCard from '@/components/CloudSyncCard.vue'
-import DeleteSetDialog from '@/components/DeleteSetDialog.vue'
 import MuscleVolumeCard from '@/components/MuscleVolumeCard.vue'
 import TodayMuscleCard from '@/components/TodayMuscleCard.vue'
 import TodayRecordsCard from '@/components/TodayRecordsCard.vue'
 import TrainingCalendarCard from '@/components/TrainingCalendarCard.vue'
 import { useTrainingDashboard } from '@/composables/useTrainingDashboard'
 import { useTodayPlan } from '@/composables/useTodayPlan'
-import { type TrainingSet } from '@/database'
 import { buildTodayWorkout } from '@/domain/todayWorkout'
-
-const DELETE_MODE_KEY = 'fitness-tracker:delete-mode'
 
 const route = useRoute()
 const activeTab = computed(() => route.meta.tab)
 const addSetDialog = ref<InstanceType<typeof AddSetDialog>>()
 const importFileInput = ref<HTMLInputElement>()
-const deleteMode = ref(localStorage.getItem(DELETE_MODE_KEY) === 'true')
-const pendingDeleteSet = ref<TrainingSet>()
 const isCheckingUpdate = ref(false)
 const isUpdateAvailable = ref(false)
 const updateStatus = ref('')
@@ -53,8 +47,6 @@ const {
   trainingCalendarDays,
   isLoadingTrainingCalendar,
   trainingCalendarError,
-  isDeleting,
-  deleteError,
   isExporting,
   exportStatus,
   exportError,
@@ -63,9 +55,7 @@ const {
   importError,
   changeMuscleTrainingPeriod,
   changeMuscleTrainingPeriodWeek,
-  refreshAfterSetAdded,
-  clearDeleteError,
-  removeTrainingSet,
+  refreshAfterSetChange,
   exportTrainingRecords,
   importTrainingRecords,
 } = useTrainingDashboard()
@@ -158,30 +148,6 @@ async function checkForUpdate(): Promise<void> {
   }
 }
 
-function toggleDeleteMode(): void {
-  deleteMode.value = !deleteMode.value
-  localStorage.setItem(DELETE_MODE_KEY, String(deleteMode.value))
-}
-
-function requestDelete(trainingSet: TrainingSet): void {
-  pendingDeleteSet.value = trainingSet
-  clearDeleteError()
-}
-
-function closeDeleteDialog(): void {
-  if (isDeleting.value) return
-
-  pendingDeleteSet.value = undefined
-  clearDeleteError()
-}
-
-async function confirmDelete(): Promise<void> {
-  if (!pendingDeleteSet.value) return
-
-  const wasDeleted = await removeTrainingSet(pendingDeleteSet.value.id)
-
-  if (wasDeleted) pendingDeleteSet.value = undefined
-}
 </script>
 
 <template>
@@ -219,10 +185,8 @@ async function confirmDelete(): Promise<void> {
         :training-set-count="todaySets.length"
         :is-loading="isLoadingTodaySets"
         :error="todaySetsError"
-        :delete-mode="deleteMode"
         :plan-warning="todayPlanWarning"
-        @toggle-delete-mode="toggleDeleteMode"
-        @request-delete="requestDelete"
+        @edit-set="(trainingSet, groupNumber) => addSetDialog?.openEditor(trainingSet, groupNumber)"
         @add-planned-set="addSetDialog?.open($event)"
       />
 
@@ -241,15 +205,7 @@ async function confirmDelete(): Promise<void> {
         +
       </button>
 
-      <AddSetDialog ref="addSetDialog" @saved="refreshAfterSetAdded" />
-
-      <DeleteSetDialog
-        :training-set="pendingDeleteSet"
-        :is-deleting="isDeleting"
-        :error="deleteError"
-        @cancel="closeDeleteDialog"
-        @confirm="confirmDelete"
-      />
+      <AddSetDialog ref="addSetDialog" @saved="refreshAfterSetChange" />
     </template>
 
     <template v-if="activeTab === 'me'">

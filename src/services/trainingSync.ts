@@ -193,6 +193,7 @@ async function fetchAllCloudTrainingSets(accountId: string): Promise<CloudTraini
 async function applyRemoteWinner(
   row: CloudTrainingSetRow,
   expectedOutboxMutationAt?: number,
+  acknowledgedLocalWrite = false,
 ): Promise<boolean> {
   return applyRemoteTrainingSet({
     accountId: row.user_id,
@@ -200,6 +201,7 @@ async function applyRemoteWinner(
     trainingSet: getLocalTrainingSet(row),
     meta: getRemoteMeta(row),
     expectedOutboxMutationAt,
+    acknowledgedLocalWrite,
   })
 }
 
@@ -265,7 +267,7 @@ async function insertOneEntry(
   }
 
   const row = data as unknown as CloudTrainingSetRow
-  return (await applyRemoteWinner(row, entry.mutatedAt)) ? 1 : 0
+  return (await applyRemoteWinner(row, entry.mutatedAt, true)) ? 1 : 0
 }
 
 async function insertNewEntries(
@@ -296,7 +298,7 @@ async function insertNewEntries(
     for (const entry of batch) {
       const returnedRow = returnedById.get(entry.entityId)
 
-      if (returnedRow && (await applyRemoteWinner(returnedRow, entry.mutatedAt))) pushed += 1
+      if (returnedRow && (await applyRemoteWinner(returnedRow, entry.mutatedAt, true))) pushed += 1
     }
   }
 
@@ -356,7 +358,7 @@ async function pushExistingEntry(
   if (data) {
     const row = data as unknown as CloudTrainingSetRow
     return {
-      pushed: (await applyRemoteWinner(row, entry.mutatedAt)) ? 1 : 0,
+      pushed: (await applyRemoteWinner(row, entry.mutatedAt, true)) ? 1 : 0,
       conflicts: 0,
     }
   }

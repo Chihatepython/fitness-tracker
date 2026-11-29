@@ -2,7 +2,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   areStoredTrainingSetsEqual,
-  deleteTrainingSet,
   getAllTrainingSets,
   getTrainingSetsByDate,
   getTrainingSetsByDateRange,
@@ -33,6 +32,7 @@ export function useTrainingDashboard() {
   const todaySets = ref<TrainingSet[]>([])
   const isLoadingTodaySets = ref(true)
   const todaySetsError = ref('')
+  let todaySetsLoadVersion = 0
 
   const muscleTrainingTotals = ref(createEmptyMuscleTrainingTotals())
   const muscleTrainingSources = ref(createEmptyMuscleTrainingSources())
@@ -58,8 +58,6 @@ export function useTrainingDashboard() {
   const isLoadingTrainingCalendar = ref(true)
   const trainingCalendarError = ref('')
 
-  const isDeleting = ref(false)
-  const deleteError = ref('')
   const isExporting = ref(false)
   const exportStatus = ref('')
   const exportError = ref('')
@@ -87,16 +85,20 @@ export function useTrainingDashboard() {
       `${formatDisplayDate(muscleTrainingPeriodDateRange.value.startDate)}—${formatDisplayDate(muscleTrainingPeriodDateRange.value.endDate)}`,
   )
 
-  async function loadTodaySets(): Promise<void> {
-    isLoadingTodaySets.value = true
+  async function loadTodaySets(showLoading = true): Promise<void> {
+    const version = ++todaySetsLoadVersion
+    if (showLoading) isLoadingTodaySets.value = true
     todaySetsError.value = ''
 
     try {
-      todaySets.value = await getTrainingSetsByDate(todayDate.value)
+      const sets = await getTrainingSetsByDate(todayDate.value)
+      if (version === todaySetsLoadVersion) todaySets.value = sets
     } catch (error: unknown) {
-      todaySetsError.value = error instanceof Error ? error.message : '无法读取今日记录'
+      if (version === todaySetsLoadVersion) {
+        todaySetsError.value = error instanceof Error ? error.message : '无法读取今日记录'
+      }
     } finally {
-      isLoadingTodaySets.value = false
+      if (version === todaySetsLoadVersion) isLoadingTodaySets.value = false
     }
   }
 
@@ -338,46 +340,11 @@ export function useTrainingDashboard() {
     void refreshMuscleTrainingTotals(selectedMuscleTrainingPeriodIndex.value, nextWeekOffset)
   }
 
-  function refreshAfterSetAdded(): void {
-    void loadTodaySets()
+  function refreshAfterSetChange(): void {
+    void loadTodaySets(false)
     void loadMuscleTrainingTotals()
     void loadTrainingCalendar()
     void loadMuscleLastTrainedAt()
-  }
-
-  function refreshAfterCloudSync(): void {
-    void loadTodaySets()
-    void loadMuscleTrainingTotals()
-    void loadTrainingCalendar()
-    void loadMuscleLastTrainedAt()
-  }
-
-  function clearDeleteError(): void {
-    deleteError.value = ''
-  }
-
-  async function removeTrainingSet(trainingSetId: string): Promise<boolean> {
-    isDeleting.value = true
-    deleteError.value = ''
-
-    try {
-      await deleteTrainingSet(trainingSetId)
-      todaySets.value = todaySets.value.filter(
-        (trainingSet) => trainingSet.id !== trainingSetId,
-      )
-      await Promise.all([
-        loadMuscleTrainingTotals(),
-        loadTrainingCalendar(),
-        loadMuscleLastTrainedAt(),
-      ])
-
-      return true
-    } catch (error: unknown) {
-      deleteError.value = error instanceof Error ? error.message : '删除记录失败'
-      return false
-    } finally {
-      isDeleting.value = false
-    }
   }
 
   async function exportTrainingRecords(): Promise<void> {
@@ -484,12 +451,12 @@ export function useTrainingDashboard() {
         void loadTodaySets()
       }
     }, 60 * 1000)
-    window.addEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterCloudSync)
+    window.addEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterSetChange)
   })
 
   onBeforeUnmount(() => {
     if (currentTimeTimer !== undefined) window.clearInterval(currentTimeTimer)
-    window.removeEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterCloudSync)
+    window.removeEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterSetChange)
   })
 
   return {
@@ -513,8 +480,6 @@ export function useTrainingDashboard() {
     trainingCalendarDays,
     isLoadingTrainingCalendar,
     trainingCalendarError,
-    isDeleting,
-    deleteError,
     isExporting,
     exportStatus,
     exportError,
@@ -523,9 +488,7 @@ export function useTrainingDashboard() {
     importError,
     changeMuscleTrainingPeriod,
     changeMuscleTrainingPeriodWeek,
-    refreshAfterSetAdded,
-    clearDeleteError,
-    removeTrainingSet,
+    refreshAfterSetChange,
     exportTrainingRecords,
     importTrainingRecords,
   }

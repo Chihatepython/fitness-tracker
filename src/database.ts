@@ -531,6 +531,7 @@ export interface SyncStateEntry<T = unknown> {
 }
 
 type NewTrainingSet = Omit<TrainingSet, 'createdAt'>
+type TrainingSetValues = Pick<TrainingSet, 'weightKg' | 'bodyWeightKg' | 'reps' | 'rir'>
 
 const ALPHANUMERIC_ID_PATTERN = /^[A-Za-z0-9]+$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
@@ -804,6 +805,102 @@ export async function addTrainingSet(trainingSet: NewTrainingSet): Promise<void>
   dispatchTrainingDataChanged()
 }
 
+export async function updateTrainingSet(
+  original: TrainingSet,
+  values: TrainingSetValues,
+): Promise<void> {
+  const updated = {
+    ...original,
+    weightKg: values.weightKg,
+    reps: values.reps,
+    rir: values.rir,
+  }
+  if (values.bodyWeightKg === undefined) delete updated.bodyWeightKg
+  else updated.bodyWeightKg = values.bodyWeightKg
+  validateTrainingSet(updated)
+  if (areStoredTrainingSetsEqual(original, updated)) return
+
+  await mutateTrainingSet(original, updated)
+}
+
+export async function deleteTrainingSet(original: TrainingSet): Promise<void> {
+  await mutateTrainingSet(original)
+}
+
+async function mutateTrainingSet(original: TrainingSet, updated?: TrainingSet): Promise<void> {
+  if (!ALPHANUMERIC_ID_PATTERN.test(original.id)) throw new Error('记录 ID 无效')
+
+  const database = await openFitnessDatabase()
+  const activeAccountId = getActiveSyncAccountId()
+
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(
+      [SETS_STORE_NAME, SYNC_OUTBOX_STORE_NAME, SYNC_META_STORE_NAME],
+      'readwrite',
+    )
+    const setsStore = transaction.objectStore(SETS_STORE_NAME)
+    const outboxStore = transaction.objectStore(SYNC_OUTBOX_STORE_NAME)
+    const outboxId = createTrainingSetOutboxId(original.id)
+    const request = setsStore.get(original.id)
+    let failure: Error | undefined
+
+    request.onsuccess = () => {
+      const current = request.result as TrainingSet | undefined
+      if (!current || !areStoredTrainingSetsEqual(original, current)) {
+        failure = new Error('这组记录已更新或删除，请关闭后重新打开')
+        transaction.abort()
+        return
+      }
+
+      const pendingRequest = outboxStore.get(outboxId)
+      pendingRequest.onsuccess = () => {
+        const pending = pendingRequest.result as TrainingSetOutboxEntry | undefined
+        if (activeAccountId && pending?.accountId && pending.accountId !== activeAccountId) {
+          failure = new Error('这组记录有其他账号待同步的修改')
+          transaction.abort()
+          return
+        }
+        const accountId = activeAccountId ?? pending?.accountId
+        const write = (meta?: TrainingSetSyncMeta) => {
+          if (updated) setsStore.put(updated)
+          else setsStore.delete(original.id)
+
+          // Keep a pending deletion if the original insert may already be
+          // in flight. Sync will discard it if no corresponding cloud row exists.
+          if (!updated && !meta && !pending) return
+
+          const entry: TrainingSetOutboxEntry = {
+            id: outboxId,
+            accountId,
+            entityType: 'training_set',
+            entityId: original.id,
+            operation: updated ? 'upsert' : 'delete',
+            ...(updated ? { record: updated } : {}),
+            mutatedAt: Math.max(Date.now(), (pending?.mutatedAt ?? 0) + 1),
+            baseVersion: pending?.baseVersion ?? meta?.remoteVersion,
+            attempts: 0,
+          }
+          outboxStore.put(entry)
+        }
+
+        if (!accountId) {
+          write()
+          return
+        }
+        const metaRequest = transaction
+          .objectStore(SYNC_META_STORE_NAME)
+          .get(createTrainingSetSyncMetaKey(accountId, original.id))
+        metaRequest.onsuccess = () => write(metaRequest.result as TrainingSetSyncMeta | undefined)
+      }
+    }
+
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('保存训练组变更失败'))
+  })
+
+  dispatchTrainingDataChanged()
+}
+
 export async function getTrainingSetsByDate(date: string): Promise<TrainingSet[]> {
   if (!isValidDate(date)) throw new Error('查询日期无效')
 
@@ -942,68 +1039,13 @@ export async function replaceAllTrainingSets(trainingSets: TrainingSet[]): Promi
   dispatchTrainingDataChanged()
 }
 
-export async function deleteTrainingSet(id: string): Promise<void> {
-  if (!ALPHANUMERIC_ID_PATTERN.test(id)) throw new Error('记录 ID 无效')
-
-  const database = await openFitnessDatabase()
-
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(
-      [SETS_STORE_NAME, SYNC_OUTBOX_STORE_NAME, SYNC_META_STORE_NAME],
-      'readwrite',
-    )
-    const accountId = getActiveSyncAccountId()
-    const outboxId = createTrainingSetOutboxId(id)
-    const outboxStore = transaction.objectStore(SYNC_OUTBOX_STORE_NAME)
-
-    transaction.objectStore(SETS_STORE_NAME).delete(id)
-
-    const queueDelete = (meta?: TrainingSetSyncMeta) => {
-      if (!meta) {
-        outboxStore.delete(outboxId)
-        return
-      }
-
-      const outboxEntry: TrainingSetOutboxEntry = {
-        id: outboxId,
-        accountId,
-        entityType: 'training_set',
-        entityId: id,
-        operation: 'delete',
-        mutatedAt: Date.now(),
-        baseVersion: meta.remoteVersion,
-        attempts: 0,
-      }
-
-      outboxStore.put(outboxEntry)
-    }
-
-    if (accountId) {
-      const metaRequest = transaction
-        .objectStore(SYNC_META_STORE_NAME)
-        .get(createTrainingSetSyncMetaKey(accountId, id))
-
-      metaRequest.onsuccess = () =>
-        queueDelete(metaRequest.result as TrainingSetSyncMeta | undefined)
-      metaRequest.onerror = () => transaction.abort()
-    } else {
-      queueDelete()
-    }
-
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () => reject(transaction.error)
-    transaction.onabort = () => reject(transaction.error)
-  })
-
-  dispatchTrainingDataChanged()
-}
-
 export interface RemoteTrainingSetApplication {
   accountId: string
   entityId: string
   trainingSet?: TrainingSet
   meta: TrainingSetSyncMeta
   expectedOutboxMutationAt?: number
+  acknowledgedLocalWrite?: boolean
 }
 
 export async function getAllTrainingSetOutboxEntries(
@@ -1129,6 +1171,24 @@ export async function applyRemoteTrainingSet(
 
     outboxRequest.onsuccess = () => {
       const currentOutbox = outboxRequest.result as TrainingSetOutboxEntry | undefined
+      const expected = application.expectedOutboxMutationAt
+
+      // If a newer local edit arrived while our write was in flight, carry it
+      // forward from the version the server just accepted, without replacing it.
+      if (
+        application.acknowledgedLocalWrite &&
+        expected !== undefined &&
+        currentOutbox &&
+        currentOutbox.mutatedAt > expected &&
+        (currentOutbox.baseVersion === undefined ||
+          currentOutbox.baseVersion < application.meta.remoteVersion) &&
+        (!currentOutbox.accountId || currentOutbox.accountId === application.accountId)
+      ) {
+        metaStore.put(application.meta)
+        outboxStore.put({ ...currentOutbox, baseVersion: application.meta.remoteVersion })
+        wasApplied = true
+        return
+      }
 
       if (
         (application.expectedOutboxMutationAt === undefined && currentOutbox) ||

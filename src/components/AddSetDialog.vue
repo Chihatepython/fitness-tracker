@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 
+import DeleteSetDialog from '@/components/DeleteSetDialog.vue'
 import ExerciseWeightsDialog from '@/components/ExerciseWeightsDialog.vue'
 import { usePageScrollLock } from '@/composables/usePageScrollLock'
 import { vSegmentHighlight } from '@/directives/segmentHighlight'
@@ -9,8 +10,10 @@ import {
   EXERCISES,
   addTrainingSet,
   createTrainingSetId,
+  deleteTrainingSet,
   getAllTrainingSets,
   recordsExerciseBodyWeight,
+  updateTrainingSet,
   type BodyPart,
   type ExerciseId,
   type TrainingSet,
@@ -39,6 +42,7 @@ type MuscleWeightEntry = {
 
 type NumericField = 'bodyWeightKg' | 'weightKg' | 'reps' | 'rir'
 type AddSetPanelMode = 'classic' | 'alternate'
+type EditTarget = { trainingSet: TrainingSet; groupNumber: number }
 
 const ADD_SET_PANEL_MODE_KEY = 'fitness-tracker:add-set-panel-mode'
 const HISTORY_SLOT_COUNT = 4
@@ -61,6 +65,10 @@ const isDecimalField = computed(
 const shouldReplaceActiveValue = ref(true)
 const errorMessage = ref('')
 const isSaving = ref(false)
+const editingSet = ref<EditTarget>()
+const isConfirmingDelete = ref(false)
+const deleteError = ref('')
+let isOpening = false
 const isWeightsDialogOpen = ref(false)
 const activePanelMode = ref<AddSetPanelMode>(getSavedPanelMode())
 const selectedBodyPart = ref<BodyPart>(EXERCISES[0].bodyPart)
@@ -80,7 +88,13 @@ const selectedExerciseName = computed(
   () => EXERCISES.find((exercise) => exercise.id === exerciseId.value)?.name ?? '',
 )
 
-const recordsBodyWeight = computed(() => recordsExerciseBodyWeight(exerciseId.value))
+const recordsBodyWeight = computed(
+  () => recordsExerciseBodyWeight(exerciseId.value) || editingSet.value?.trainingSet.bodyWeightKg !== undefined,
+)
+const editDateLabel = computed(() => {
+  const [year, month, day] = date.value.split('-')
+  return `${year}年${Number(month)}月${Number(day)}日`
+})
 const numericFields = computed(() => {
   const weightField = {
     field: 'weightKg',
@@ -153,7 +167,7 @@ function prefillFromSelectedDate(): void {
 }
 
 watch([exerciseId, date], () => {
-  if (!dialog.value?.open) return
+  if (!dialog.value?.open || editingSet.value) return
 
   prefillFromSelectedDate()
   if (activeNumericField.value !== 'reps') focusNumericField(activeNumericField.value)
@@ -194,17 +208,21 @@ function selectBodyPart(bodyPart: BodyPart): void {
   if (firstExercise) exerciseId.value = firstExercise.id
 }
 
-async function open(preselectedExerciseId?: ExerciseId): Promise<void> {
-  if (dialog.value?.open) return
+async function open(preselectedExerciseId?: ExerciseId, target?: EditTarget): Promise<void> {
+  if (dialog.value?.open || isOpening) return
 
-  const today = getLocalDate()
+  isOpening = true
+  editingSet.value = target
+  isConfirmingDelete.value = false
+  deleteError.value = ''
+  const today = target?.trainingSet.date ?? getLocalDate()
   const preselected = EXERCISES.find((exercise) => exercise.id === preselectedExerciseId)
 
   date.value = today
   exerciseId.value = preselected?.id ?? DEFAULT_EXERCISE_ID
   selectedBodyPart.value = preselected?.bodyPart ?? EXERCISES[0].bodyPart
   trainingHistory.value = []
-  prefillNumericFields()
+  prefillNumericFields(target?.trainingSet)
   activeNumericField.value = recordsBodyWeight.value ? 'bodyWeightKg' : 'weightKg'
   errorMessage.value = ''
   isWeightsDialogOpen.value = false
@@ -212,7 +230,7 @@ async function open(preselectedExerciseId?: ExerciseId): Promise<void> {
   try {
     const allTrainingSets = await getAllTrainingSets()
     trainingHistory.value = allTrainingSets
-    const lastTrainingSet = preselected
+    const lastTrainingSet = preselected || target
       ? undefined
       : allTrainingSets.filter((set) => set.date === today).at(-1)
 
@@ -222,9 +240,11 @@ async function open(preselectedExerciseId?: ExerciseId): Promise<void> {
         EXERCISES.find((exercise) => exercise.id === lastTrainingSet.exerciseId)?.bodyPart ??
         EXERCISES[0].bodyPart
     }
-    prefillFromSelectedDate()
+    if (!target) prefillFromSelectedDate()
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '读取上一组记录失败'
+  } finally {
+    isOpening = false
   }
 
   const dialogElement = dialog.value
@@ -242,12 +262,54 @@ async function open(preselectedExerciseId?: ExerciseId): Promise<void> {
   }
 }
 
+function openEditor(trainingSet: TrainingSet, groupNumber: number): Promise<void> {
+  return open(trainingSet.exerciseId, { trainingSet, groupNumber })
+}
+
 function close(): void {
   if (isSaving.value) return
 
+  if (isConfirmingDelete.value) {
+    cancelDelete()
+    return
+  }
+
+  closeDialog()
+}
+
+function closeDialog(): void {
   isWeightsDialogOpen.value = false
+  isConfirmingDelete.value = false
   dialog.value?.close()
   unlockPageScroll()
+}
+
+function requestDelete(): void {
+  if (!editingSet.value || isSaving.value) return
+  deleteError.value = ''
+  isConfirmingDelete.value = true
+  void nextTick(() => dialog.value?.querySelector<HTMLButtonElement>('.delete-actions button')?.focus())
+}
+
+function cancelDelete(): void {
+  if (isSaving.value) return
+  isConfirmingDelete.value = false
+  void nextTick(() => dialog.value?.querySelector<HTMLButtonElement>('.delete-set-button')?.focus())
+}
+
+async function confirmDelete(): Promise<void> {
+  if (!editingSet.value || isSaving.value) return
+  isSaving.value = true
+  deleteError.value = ''
+  try {
+    await deleteTrainingSet(editingSet.value.trainingSet)
+    closeDialog()
+    emit('saved')
+  } catch (error: unknown) {
+    deleteError.value = error instanceof Error ? error.message : '删除记录失败'
+  } finally {
+    isSaving.value = false
+  }
 }
 
 function getActiveValue(): string {
@@ -307,13 +369,15 @@ function clearActiveValue(): void {
 }
 
 async function save(): Promise<void> {
+  if (isSaving.value) return
   errorMessage.value = ''
 
+  const original = editingSet.value?.trainingSet
   if (
     !numericValues.weightKg ||
     !numericValues.reps ||
     !numericValues.rir ||
-    (recordsBodyWeight.value && !numericValues.bodyWeightKg)
+    (!original && recordsBodyWeight.value && !numericValues.bodyWeightKg)
   ) {
     errorMessage.value = recordsBodyWeight.value
       ? '请填写自重、负重、次数和 RIR；没有额外负重时填 0'
@@ -324,20 +388,26 @@ async function save(): Promise<void> {
   isSaving.value = true
 
   try {
-    await addTrainingSet({
-      id: createTrainingSetId(),
-      date: date.value,
-      exerciseId: exerciseId.value,
+    const values = {
       weightKg: Number(numericValues.weightKg),
-      ...(recordsBodyWeight.value ? { bodyWeightKg: Number(numericValues.bodyWeightKg) } : {}),
+      ...(recordsBodyWeight.value && numericValues.bodyWeightKg
+        ? { bodyWeightKg: Number(numericValues.bodyWeightKg) } : {}),
       reps: Number(numericValues.reps),
       rir: Number(numericValues.rir),
-    })
+    }
+    if (original) {
+      await updateTrainingSet(original, values)
+    } else {
+      await addTrainingSet({
+        id: createTrainingSetId(),
+        date: date.value,
+        exerciseId: exerciseId.value,
+        ...values,
+      })
+    }
 
+    closeDialog()
     emit('saved')
-    isWeightsDialogOpen.value = false
-    dialog.value?.close()
-    unlockPageScroll()
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '保存训练组失败'
   } finally {
@@ -345,16 +415,32 @@ async function save(): Promise<void> {
   }
 }
 
-defineExpose({ open })
+defineExpose({ open, openEditor })
 </script>
 
 <template>
-  <dialog ref="dialog" class="set-dialog" @cancel.prevent="close" @close="unlockPageScroll">
-    <form class="set-form" @submit.prevent="save">
+  <dialog
+    ref="dialog"
+    class="set-dialog"
+    :aria-labelledby="isConfirmingDelete ? 'delete-set-title' : 'set-dialog-title'"
+    @cancel.prevent="close"
+    @close="unlockPageScroll"
+  >
+    <DeleteSetDialog
+      v-if="isConfirmingDelete && editingSet"
+      :training-set="editingSet.trainingSet"
+      :group-number="editingSet.groupNumber"
+      :is-deleting="isSaving"
+      :error="deleteError"
+      @cancel="cancelDelete"
+      @confirm="confirmDelete"
+    />
+    <form v-else class="set-form" @submit.prevent="save">
       <header class="dialog-header">
-        <h2>添加一组</h2>
+        <h2 id="set-dialog-title">{{ editingSet ? `修改第 ${editingSet.groupNumber} 组` : '添加一组' }}</h2>
         <div class="dialog-header-actions">
           <button
+            v-if="!editingSet"
             class="panel-switch-button"
             type="button"
             :aria-label="`切换到面板 ${activePanelNumber === 1 ? 2 : 1}`"
@@ -372,7 +458,15 @@ defineExpose({ open })
       </header>
 
       <section :key="activePanelMode" class="panel-content" :data-panel="activePanelMode">
-        <label v-if="activePanelMode === 'classic'">
+        <div v-if="editingSet" class="edit-context">
+          <div class="alternate-input edit-context-row">
+            <span>日期</span><span>{{ editDateLabel }}</span>
+          </div>
+          <div class="alternate-input edit-context-row">
+            <span>动作</span><span>{{ selectedExerciseName }}</span>
+          </div>
+        </div>
+        <label v-else-if="activePanelMode === 'classic'">
           <span>日期</span>
           <input v-model="date" type="date" required />
         </label>
@@ -382,7 +476,7 @@ defineExpose({ open })
           <input v-model="date" type="date" required />
         </label>
 
-        <div class="exercise-field">
+        <div v-if="!editingSet" class="exercise-field">
           <label v-if="activePanelMode === 'classic'" for="exercise-select">动作</label>
           <div v-else class="alternate-exercise-heading">
             <div v-segment-highlight class="segmented-control body-part-filter" role="group" aria-label="按部位筛选动作">
@@ -516,12 +610,21 @@ defineExpose({ open })
 
         <footer class="dialog-actions">
           <button class="cancel-button" type="button" :disabled="isSaving" @click="close">
-            Cancel
+            {{ editingSet ? '取消' : 'Cancel' }}
           </button>
           <button class="save-button" type="submit" :disabled="isSaving">
-            {{ isSaving ? '保存中…' : 'OK' }}
+            {{ isSaving ? '保存中…' : editingSet ? '保存修改' : 'OK' }}
           </button>
         </footer>
+        <button
+          v-if="editingSet"
+          class="delete-set-button"
+          type="button"
+          :disabled="isSaving"
+          @click="requestDelete"
+        >
+          删除这组
+        </button>
       </section>
     </form>
   </dialog>
@@ -816,6 +919,27 @@ input[readonly]::placeholder {
   cursor: pointer;
 }
 
+.edit-context-row {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: normal;
+  cursor: default;
+}
+
+.edit-context-row span:first-child {
+  flex: none;
+}
+
+.edit-context-row span:last-child {
+  color: var(--text-primary);
+  font-size: var(--text-control);
+  font-weight: 400;
+  text-align: right;
+}
+
 .alternate-exercise-control {
   display: flex;
   align-items: center;
@@ -994,6 +1118,19 @@ input[readonly]::placeholder {
   border: 0;
   background: #183f2b;
   color: #fff;
+}
+
+.delete-set-button {
+  display: block;
+  min-height: 44px;
+  margin: 2px auto -8px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: #a52d2d;
+  font: inherit;
+  cursor: pointer;
 }
 
 @media (max-width: 430px) {
