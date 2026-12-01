@@ -157,6 +157,20 @@ export const EXERCISES = [
     },
   },
   {
+    id: 'seatedMachineChestPress',
+    name: '坐姿器械推胸',
+    bodyPart: '胸',
+    muscleWeights: {
+      中胸: 1,
+      上胸: 0.5,
+      下胸: 0.5,
+      三角肌前束: 0.25,
+      肱三头肌外侧头: 0.5,
+      肱三头肌内侧头: 0.5,
+      肱三头肌长头: 0.25,
+    },
+  },
+  {
     id: 'barbellRow',
     name: '杠铃划船',
     bodyPart: '背',
