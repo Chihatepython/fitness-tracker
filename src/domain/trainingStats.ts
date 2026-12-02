@@ -16,8 +16,8 @@ export const TRAINING_PERIODS = [
     mode: 'calendarWeek',
     canNavigateWeeks: true,
   },
-  { id: 'rolling14', label: '最近 2 周', dayCount: 14, mode: 'rolling', canNavigateWeeks: false },
-  { id: 'rolling28', label: '最近 4 周', dayCount: 28, mode: 'rolling', canNavigateWeeks: false },
+  { id: 'rolling14', label: '最近 2 周', dayCount: 14, mode: 'rolling', canNavigateWeeks: true },
+  { id: 'rolling28', label: '最近 4 周', dayCount: 28, mode: 'rolling', canNavigateWeeks: true },
 ] as const
 
 export type TrainingPeriod = (typeof TRAINING_PERIODS)[number]
@@ -154,10 +154,11 @@ export function getTrainingPeriodDateRange(
   weekOffset = 0,
 ): TrainingPeriodDateRange {
   const safeWeekOffset = period.canNavigateWeeks ? Math.max(0, weekOffset) : 0
-  const weekDayOffset = safeWeekOffset * 7
+  // The carousel offset counts windows, not individual weeks.
+  const periodDayOffset = safeWeekOffset * period.dayCount
 
   if (period.mode === 'calendarWeek') {
-    const mondayOffset = getCurrentWeekMondayOffset() - weekDayOffset
+    const mondayOffset = getCurrentWeekMondayOffset() - periodDayOffset
 
     return {
       startDate: getLocalDate(mondayOffset),
@@ -165,7 +166,7 @@ export function getTrainingPeriodDateRange(
     }
   }
 
-  const endDayOffset = -weekDayOffset
+  const endDayOffset = -periodDayOffset
 
   return {
     startDate: getLocalDate(endDayOffset - (period.dayCount - 1)),

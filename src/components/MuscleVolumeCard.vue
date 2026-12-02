@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
             class="period-arrow-button period-arrow-button--previous"
             type="button"
             :disabled="isLoading || isAnimating"
-            aria-label="查看上一个肌束统计周"
+            aria-label="查看上一段肌束统计"
             @click="handleArrowNavigation(-1)"
           >
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -460,7 +460,7 @@ onBeforeUnmount(() => {
             class="period-arrow-button period-arrow-button--next"
             type="button"
             :disabled="isLoading || isAnimating || weekOffset === 0"
-            aria-label="查看下一个肌束统计周"
+            aria-label="查看下一段肌束统计"
             @click="handleArrowNavigation(1)"
           >
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -535,13 +535,10 @@ onBeforeUnmount(() => {
 }
 
 .period-date-navigation {
-  position: relative;
   display: grid;
-  min-height: 30px;
-  grid-template-columns: 30px 150px 30px;
+  grid-template-columns: 26px minmax(0, 1fr) 26px;
   align-items: center;
-  column-gap: 10px;
-  justify-content: center;
+  column-gap: 8px;
   margin-top: 6px;
 }
 
@@ -555,12 +552,11 @@ onBeforeUnmount(() => {
 
 .period-arrow-button {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   place-items: center;
   padding: 0;
   border: 0;
-  outline: none;
   background: transparent;
   color: #46634d;
   line-height: 1;
@@ -570,8 +566,8 @@ onBeforeUnmount(() => {
 
 .period-arrow-button svg {
   display: block;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
