@@ -1,91 +1,93 @@
 import { supabase } from '@/lib/supabase'
 
-export interface ExerciseProfileField {
-  id: string
-  label: string
-  value: string
-}
-
 export interface ExerciseProfile {
   description: string
-  fields: ExerciseProfileField[]
+  legacyParametersPending?: boolean
 }
 
 interface ExerciseProfileRow {
   description: string | null
   fields: unknown
+  updated_at: string
+  version: number | string
 }
 
-function createFieldId(): string {
-  return crypto.randomUUID()
-}
+function mergeLegacyParameters(row: ExerciseProfileRow | null): ExerciseProfile {
+  const description = row?.description ?? ''
+  if (!Array.isArray(row?.fields)) return { description }
 
-function normalizeFields(value: unknown): ExerciseProfileField[] {
-  if (!Array.isArray(value)) return []
-
-  return value.flatMap((item) => {
+  const lines = row.fields.flatMap((item) => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return []
 
     const record = item as Record<string, unknown>
-    const label = typeof record.label === 'string' ? record.label : ''
-    const fieldValue = typeof record.value === 'string' ? record.value : ''
+    const label = typeof record.label === 'string' ? record.label.trim() : ''
+    const value = typeof record.value === 'string' ? record.value.trim() : ''
 
-    if (!label && !fieldValue) return []
-
-    return [
-      {
-        id: typeof record.id === 'string' && record.id ? record.id : createFieldId(),
-        label,
-        value: fieldValue,
-      },
-    ]
+    if (!label && !value) return []
+    return [label && value ? `${label}：${value}` : label || value]
   })
+
+  if (!lines.length) return { description }
+
+  return {
+    description: [description.trimEnd(), lines.join('\n')].filter(Boolean).join('\n\n'),
+    legacyParametersPending: true,
+  }
 }
 
 export async function getExerciseProfile(
   userId: string,
   exerciseId: string,
 ): Promise<ExerciseProfile> {
-  if (!supabase) throw new Error('尚未配置 Supabase')
+  const client = supabase
+  if (!client) throw new Error('尚未配置 Supabase')
 
-  const { data, error } = await supabase
-    .from('exercise_profiles')
-    .select('description,fields')
-    .eq('user_id', userId)
-    .eq('exercise_id', exerciseId)
-    .maybeSingle()
+  const read = () =>
+    client
+      .from('exercise_profiles')
+      .select('description,fields,updated_at,version')
+      .eq('user_id', userId)
+      .eq('exercise_id', exerciseId)
+      .maybeSingle<ExerciseProfileRow>()
 
+  const { data: row, error } = await read()
   if (error) throw error
 
-  const row = data as ExerciseProfileRow | null
+  const profile = mergeLegacyParameters(row)
+  if (!row || !profile.legacyParametersPending) return profile
 
-  return {
-    description: row?.description ?? '',
-    fields: normalizeFields(row?.fields),
-  }
+  // Move both values in the same write; do not overwrite a newer edit or a completed move.
+  const { data: migrated, error: migrationError } = await client
+    .from('exercise_profiles')
+    .update({ description: profile.description, fields: [] })
+    .eq('user_id', userId)
+    .eq('exercise_id', exerciseId)
+    .eq('updated_at', row.updated_at)
+    .eq('version', row.version)
+    .neq('fields', '[]')
+    .select('description')
+    .maybeSingle<{ description: string }>()
+
+  if (migrationError) return profile
+  if (migrated) return { description: migrated.description }
+
+  const latest = await read()
+  return latest.error ? profile : mergeLegacyParameters(latest.data)
 }
 
 export async function saveExerciseProfile(
   userId: string,
   exerciseId: string,
-  profile: ExerciseProfile,
+  description: string,
 ): Promise<void> {
   if (!supabase) throw new Error('尚未配置 Supabase')
-
-  const fields = profile.fields
-    .map((field) => ({
-      id: field.id || createFieldId(),
-      label: field.label.trim(),
-      value: field.value.trim(),
-    }))
-    .filter((field) => field.label || field.value)
 
   const { error } = await supabase.from('exercise_profiles').upsert(
     {
       user_id: userId,
       exercise_id: exerciseId,
-      description: profile.description.trim(),
-      fields,
+      description: description.trim(),
+      fields: [],
     },
     { onConflict: 'user_id,exercise_id' },
   )

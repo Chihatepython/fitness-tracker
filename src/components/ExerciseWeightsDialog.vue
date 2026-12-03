@@ -2,11 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 
 import { useSupabaseAuth } from '@/composables/useSupabaseAuth'
-import {
-  getExerciseProfile,
-  saveExerciseProfile,
-  type ExerciseProfileField,
-} from '@/services/exerciseProfiles'
+import { getExerciseProfile, saveExerciseProfile } from '@/services/exerciseProfiles'
 
 type MuscleWeightItem = {
   muscle: string
@@ -26,24 +22,20 @@ const emit = defineEmits<{
 
 const dialog = ref<HTMLDialogElement>()
 const description = ref('')
-const fields = ref<ExerciseProfileField[]>([])
 const isLoading = ref(false)
+const isProfileLoaded = ref(false)
 const isSaving = ref(false)
 const profileError = ref('')
 const profileStatus = ref('')
 const { initialize, isConfigured, session } = useSupabaseAuth()
 
-function createEmptyField(): ExerciseProfileField {
-  return {
-    id: crypto.randomUUID(),
-    label: '',
-    value: '',
-  }
-}
+let profileLoadId = 0
 
 async function loadProfile(): Promise<void> {
+  const loadId = ++profileLoadId
+  const exerciseId = props.exerciseId
   description.value = ''
-  fields.value = []
+  isProfileLoaded.value = false
   profileError.value = ''
   profileStatus.value = ''
 
@@ -56,6 +48,7 @@ async function loadProfile(): Promise<void> {
 
   try {
     await initialize()
+    if (loadId !== profileLoadId) return
 
     if (!session.value) {
       profileStatus.value = '登录云同步账户后，可以读取和保存动作备注。'
@@ -67,25 +60,26 @@ async function loadProfile(): Promise<void> {
       return
     }
 
-    const profile = await getExerciseProfile(session.value.user.id, props.exerciseId)
+    const profile = await getExerciseProfile(session.value.user.id, exerciseId)
+    if (loadId !== profileLoadId) return
+
     description.value = profile.description
-    fields.value = profile.fields
+    isProfileLoaded.value = true
+    if (profile.legacyParametersPending) {
+      profileStatus.value = '旧参数已显示在备注中，保存备注后会写入云端。'
+    }
   } catch (error: unknown) {
-    profileError.value = error instanceof Error ? error.message : '读取动作备注失败'
+    if (loadId === profileLoadId) {
+      profileError.value = error instanceof Error ? error.message : '读取动作备注失败'
+    }
   } finally {
-    isLoading.value = false
+    if (loadId === profileLoadId) isLoading.value = false
   }
 }
 
-function addField(): void {
-  fields.value.push(createEmptyField())
-}
-
-function removeField(fieldId: string): void {
-  fields.value = fields.value.filter((field) => field.id !== fieldId)
-}
-
 async function saveProfile(): Promise<void> {
+  if (!isProfileLoaded.value || isSaving.value) return
+
   profileError.value = ''
   profileStatus.value = ''
 
@@ -102,11 +96,7 @@ async function saveProfile(): Promise<void> {
   isSaving.value = true
 
   try {
-    await saveExerciseProfile(session.value.user.id, props.exerciseId, {
-      description: description.value,
-      fields: fields.value,
-    })
-    fields.value = fields.value.filter((field) => field.label.trim() || field.value.trim())
+    await saveExerciseProfile(session.value.user.id, props.exerciseId, description.value)
     profileStatus.value = '动作备注已保存'
   } catch (error: unknown) {
     profileError.value = error instanceof Error ? error.message : '保存动作备注失败'
@@ -180,48 +170,14 @@ watch(
               v-model="description"
               rows="3"
               placeholder="例如：保持肩胛稳定，座椅略低"
-              :disabled="isLoading || isSaving"
+              :disabled="!isProfileLoaded || isSaving"
             />
           </label>
-
-          <div class="profile-fields">
-            <div v-for="field in fields" :key="field.id" class="profile-field-row">
-              <input
-                v-model="field.label"
-                aria-label="参数名称"
-                placeholder="参数，例如靠背位置"
-                :disabled="isLoading || isSaving"
-              />
-              <input
-                v-model="field.value"
-                aria-label="参数值"
-                placeholder="值，例如3"
-                :disabled="isLoading || isSaving"
-              />
-              <button
-                type="button"
-                aria-label="删除这一行参数"
-                :disabled="isSaving"
-                @click="removeField(field.id)"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-
-          <button
-            class="add-profile-field"
-            type="button"
-            :disabled="isLoading || isSaving"
-            @click="addField"
-          >
-            ＋ 添加参数
-          </button>
 
           <button
             class="save-profile-button"
             type="button"
-            :disabled="isLoading || isSaving"
+            :disabled="!isProfileLoaded || isSaving"
             @click="saveProfile"
           >
             {{ isSaving ? '保存中…' : '保存备注' }}
@@ -356,8 +312,7 @@ watch(
   font-weight: 700;
 }
 
-.profile-section textarea,
-.profile-section input {
+.profile-section textarea {
   width: 100%;
   border: 1px solid #d5ddd1;
   border-radius: var(--radius-control);
@@ -365,51 +320,17 @@ watch(
   background: #fff;
   color: #17211a;
   font: inherit;
-}
-
-.profile-section textarea {
   resize: vertical;
   min-height: 82px;
   padding: 10px 12px;
   line-height: 1.45;
 }
 
-.profile-section input {
-  min-width: 0;
-  min-height: 42px;
-  padding: 8px 10px;
-}
-
-.profile-section textarea:focus,
-.profile-section input:focus {
+.profile-section textarea:focus {
   border-color: #3f704e;
   box-shadow: 0 0 0 3px rgb(63 112 78 / 13%);
 }
 
-.profile-fields {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.profile-field-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) 32px;
-  gap: 7px;
-}
-
-.profile-field-row button {
-  width: 32px;
-  height: 32px;
-  align-self: center;
-  padding: 0 0 2px;
-  border: 0;
-  background: transparent;
-  color: #89938d;
-  font-size: var(--text-title);
-}
-
-.add-profile-field,
 .save-profile-button {
   width: 100%;
   min-height: 42px;
@@ -417,23 +338,12 @@ watch(
   border-radius: var(--radius-control);
   font: inherit;
   font-weight: 800;
-}
-
-.add-profile-field {
-  border: 1px dashed #bfcbb9;
-  background: #f4f7f1;
-  color: #536158;
-}
-
-.save-profile-button {
   border: 0;
   background: #183f2b;
   color: #fff;
 }
 
-.add-profile-field:disabled,
-.save-profile-button:disabled,
-.profile-field-row button:disabled {
+.save-profile-button:disabled {
   cursor: wait;
   opacity: 0.6;
 }
