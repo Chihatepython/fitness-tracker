@@ -57,7 +57,7 @@ export type MuscleName = (typeof MUSCLE_GROUPS)[number]['muscles'][number]
 export interface TrainingCalendarDay {
   date: string
   dayOfMonth: number
-  bodyPart?: BodyPart
+  bodyParts: BodyPart[]
   isToday: boolean
   isFuture: boolean
 }
@@ -299,22 +299,12 @@ function getBodyPartCountsByDate(
   return countsByDate
 }
 
-function getDominantBodyPart(
-  dateCounts?: Record<BodyPart, number>,
-): BodyPart | undefined {
-  if (!dateCounts) return undefined
+function getCalendarBodyParts(dateCounts?: Record<BodyPart, number>): BodyPart[] {
+  if (!dateCounts) return []
 
-  let dominantBodyPart: BodyPart | undefined
-  let highestSetCount = 0
-
-  for (const bodyPart of BODY_PART_PRIORITY) {
-    if (dateCounts[bodyPart] > highestSetCount) {
-      dominantBodyPart = bodyPart
-      highestSetCount = dateCounts[bodyPart]
-    }
-  }
-
-  return dominantBodyPart
+  return BODY_PART_PRIORITY.filter((bodyPart) => dateCounts[bodyPart] > 0)
+    .sort((a, b) => dateCounts[b] - dateCounts[a])
+    .slice(0, 2)
 }
 
 export function buildTrainingCalendarDays(
@@ -332,7 +322,7 @@ export function buildTrainingCalendarDays(
     return {
       date,
       dayOfMonth,
-      bodyPart: isFuture ? undefined : getDominantBodyPart(countsByDate.get(date)),
+      bodyParts: isFuture ? [] : getCalendarBodyParts(countsByDate.get(date)),
       isToday: date === today,
       isFuture,
     }
@@ -342,7 +332,9 @@ export function buildTrainingCalendarDays(
 export function getCalendarDayAriaLabel(calendarDay: TrainingCalendarDay): string {
   if (calendarDay.isFuture) return `${calendarDay.date}，未来日期`
 
-  const trainingLabel = calendarDay.bodyPart ? `训练${calendarDay.bodyPart}` : '休息'
+  const trainingLabel = calendarDay.bodyParts.length
+    ? `训练${calendarDay.bodyParts.join('、')}`
+    : '休息'
 
   return `${calendarDay.date}，${trainingLabel}`
 }
