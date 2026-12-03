@@ -80,6 +80,7 @@ watch(
               >
                 {{ calendarDay.bodyPart === '手臂' ? '臂' : calendarDay.bodyPart }}
               </span>
+              <span v-else class="calendar-empty" aria-hidden="true"></span>
             </li>
           </ol>
         </div>
@@ -165,6 +166,21 @@ watch(
 .calendar-day .training-day-part {
   max-width: 36px;
   border-radius: 5px;
+}
+
+.calendar-empty {
+  display: grid;
+  min-height: 18px;
+  place-items: center;
+  color: #747c77;
+}
+
+.calendar-empty::before {
+  width: 12px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  content: '';
 }
 
 .calendar-day.future {
