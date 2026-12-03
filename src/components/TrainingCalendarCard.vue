@@ -78,7 +78,6 @@ watch(
                   v-for="part in calendarDay.bodyParts"
                   :key="part"
                   class="training-day-part"
-                  :class="{ 'calendar-single-part': calendarDay.bodyParts.length === 1 }"
                   :data-part="part"
                   aria-hidden="true"
                 >
@@ -172,10 +171,6 @@ watch(
 .calendar-day .training-day-part {
   max-width: 36px;
   border-radius: 5px;
-}
-
-.calendar-single-part {
-  flex: 1;
 }
 
 .calendar-empty {
