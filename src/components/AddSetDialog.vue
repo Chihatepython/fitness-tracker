@@ -1005,7 +1005,6 @@ input[readonly]::placeholder {
 }
 
 .alternate-input input[readonly] {
-  font-size: 1.0625rem;
   font-weight: 500;
 }
 
@@ -1032,7 +1031,7 @@ input[readonly]::placeholder {
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
