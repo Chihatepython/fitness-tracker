@@ -64,7 +64,6 @@ watch(
                 :key="calendarDay.date"
                 class="calendar-day"
                 :class="{ today: calendarDay.isToday, future: calendarDay.isFuture }"
-                :data-body-part="calendarDay.bodyPart"
               >
                 <time
                   :datetime="calendarDay.date"
@@ -72,9 +71,14 @@ watch(
                 >
                   <strong>{{ formatCalendarDay(calendarDay) }}</strong>
                 </time>
-                <span class="calendar-body-part">
-                  {{ calendarDay.isFuture ? '—' : (calendarDay.bodyPart ?? '') }}
+                <span
+                  v-if="calendarDay.bodyPart"
+                  class="training-day-part"
+                  :data-part="calendarDay.bodyPart"
+                >
+                  {{ calendarDay.bodyPart === '手臂' ? '臂' : calendarDay.bodyPart }}
                 </span>
+                <span v-else-if="calendarDay.isFuture" class="calendar-empty">—</span>
               </li>
             </ol>
           </div>
@@ -130,10 +134,9 @@ watch(
   height: 62px;
   align-items: center;
   flex-direction: column;
-  justify-content: space-between;
   gap: 3px;
-  padding: 6px 2px;
-  border: 1px solid #edf0ea;
+  padding: 6px 3px;
+  border: 1px solid var(--training-day-tile-edge);
   border-radius: var(--radius-control);
   background: #fff;
   color: #405047;
@@ -153,36 +156,9 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 
-.calendar-body-part {
+.calendar-empty {
   font-size: var(--text-body);
   font-weight: 800;
-  white-space: nowrap;
-}
-
-.calendar-day[data-body-part='肩'] {
-  border-color: #d9f36a;
-  background: #d9f36a;
-  color: #18311f;
-}
-
-.calendar-day[data-body-part='背'] {
-  background: #d1e3dd;
-  color: #24463c;
-}
-
-.calendar-day[data-body-part='胸'] {
-  background: #ead9d2;
-  color: #5e3b31;
-}
-
-.calendar-day[data-body-part='腿'] {
-  background: #e9dfbd;
-  color: #564a25;
-}
-
-.calendar-day[data-body-part='手臂'] {
-  background: #ded8e9;
-  color: #4b3e60;
 }
 
 .calendar-day.future {
@@ -192,7 +168,7 @@ watch(
 }
 
 .calendar-day.today {
-  box-shadow: inset 0 0 0 2px #365640;
+  box-shadow: inset 0 0 0 2px var(--training-day-selected);
 }
 
 .calendar-status {

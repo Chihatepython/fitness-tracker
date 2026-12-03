@@ -580,9 +580,13 @@ onBeforeUnmount(() => {
                   <span
                     v-for="{ part, sets } in slotPartTotals[index]"
                     :key="part"
-                    class="slot-part"
+                    class="training-day-part slot-part"
                     :data-part="part"
-                  >{{ getPartLabel(part) }}·{{ sets }}</span>
+                    :aria-label="`${part} ${sets} 组`"
+                  >
+                    <span>{{ getPartLabel(part) }}</span>
+                    <span class="slot-part-count">{{ sets }}</span>
+                  </span>
                 </div>
               </template>
               <span v-else class="slot-plus">＋</span>
@@ -803,20 +807,20 @@ a {
 
 .weekday-cell {
   min-width: 0;
-  height: clamp(120px, 21svh, 128px);
+  display: grid;
+  min-height: clamp(120px, 21svh, 128px);
 }
 
 .weekday-slot {
   position: relative;
   width: 100%;
-  height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
-  padding: 4px 1px;
+  gap: 4px;
+  padding: 4px 3px;
   overflow: hidden;
   border: 1px dashed #ced8ce;
   border-radius: var(--radius-control);
@@ -828,9 +832,9 @@ a {
 
 .weekday-slot.occupied {
   border-style: solid;
-  border-color: #d9e2d6;
-  background: #eef4ea;
-  color: #46634d;
+  border-color: var(--training-day-tile-edge);
+  background: #fff;
+  color: #405047;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -857,8 +861,8 @@ a {
 }
 
 .weekday-slot.selected {
-  border-color: #63816a;
-  box-shadow: inset 0 0 0 1px #63816a;
+  border-color: var(--training-day-selected);
+  box-shadow: inset 0 0 0 1px var(--training-day-selected);
 }
 
 .weekday-slot span,
@@ -886,28 +890,26 @@ a {
   display: grid;
   align-content: start;
   justify-items: center;
+  gap: 3px;
 }
 
 .slot-part {
-  display: block;
-  padding-inline: 1px;
-  border-radius: var(--radius-sm);
-  background: var(--schedule-part-bg, #edf3e9);
-  color: var(--schedule-part-ink, #46634d);
-  font-size: var(--text-body);
-  font-weight: 700;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  white-space: nowrap;
+  min-height: 35px;
+  gap: 1px;
 }
 
-:is(.slot-part, .part-badge)[data-part='肩'] { --schedule-part-bg: #edf3c9; --schedule-part-ink: #475524; }
-:is(.slot-part, .part-badge)[data-part='背'] { --schedule-part-bg: #d1e3dd; --schedule-part-ink: #24463c; }
-:is(.slot-part, .part-badge)[data-part='胸'] { --schedule-part-bg: #ead9d2; --schedule-part-ink: #5e3b31; }
-:is(.slot-part, .part-badge)[data-part='腿'] { --schedule-part-bg: #e9dfbd; --schedule-part-ink: #564a25; }
-:is(.slot-part, .part-badge)[data-part='手臂'],
-:is(.slot-part, .part-badge)[data-part='前臂'] { --schedule-part-bg: #ded8e9; --schedule-part-ink: #4b3e60; }
+.slot-part-count {
+  color: var(--training-day-set-ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.part-badge[data-part='肩'] { --schedule-part-bg: #edf3c9; --schedule-part-ink: #475524; }
+.part-badge[data-part='背'] { --schedule-part-bg: #d1e3dd; --schedule-part-ink: #24463c; }
+.part-badge[data-part='胸'] { --schedule-part-bg: #ead9d2; --schedule-part-ink: #5e3b31; }
+.part-badge[data-part='腿'] { --schedule-part-bg: #e9dfbd; --schedule-part-ink: #564a25; }
+.part-badge[data-part='手臂'],
+.part-badge[data-part='前臂'] { --schedule-part-bg: #ded8e9; --schedule-part-ink: #4b3e60; }
 
 .slot-plus {
   margin: auto;

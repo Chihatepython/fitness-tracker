@@ -17,6 +17,9 @@
   --text-icon-lg: 2rem;
   --muscle-board-name-weight: 650;
   --muscle-board-plan-ink: #37597b;
+  --training-day-tile-edge: #eaece8;
+  --training-day-selected: #365640;
+  --training-day-set-ink: #565a55;
   --app-tab-bar-height: 60px;
   --app-tab-bar-bottom-fallback: 12px;
   --app-tab-bar-inset-adjustment: 0px;
@@ -33,6 +36,29 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
+
+.training-day-part {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  min-height: 18px;
+  place-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--day-part-bg, #edf3e9);
+  color: var(--day-part-ink, #46634d);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.training-day-part[data-part='肩'] { --day-part-bg: #d9f36a; --day-part-ink: #18311f; }
+.training-day-part[data-part='背'] { --day-part-bg: #d1e3dd; --day-part-ink: #24463c; }
+.training-day-part[data-part='胸'] { --day-part-bg: #ead9d2; --day-part-ink: #5e3b31; }
+.training-day-part[data-part='腿'] { --day-part-bg: #e9dfbd; --day-part-ink: #564a25; }
+.training-day-part[data-part='手臂'],
+.training-day-part[data-part='前臂'] { --day-part-bg: #ded8e9; --day-part-ink: #4b3e60; }
 
 /* The portrait safe area extends above the indicator; use part of it for the tab bar. */
 @media (orientation: portrait) {
