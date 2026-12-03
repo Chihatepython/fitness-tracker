@@ -915,6 +915,7 @@ a {
 
 .slot-part-count {
   color: var(--training-day-set-ink);
+  font-size: var(--text-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
