@@ -36,65 +36,67 @@ watch(
 </script>
 
 <template>
-  <section class="dashboard-section" aria-labelledby="calendar-title">
+  <section class="dashboard-section training-calendar" aria-labelledby="calendar-title">
     <header class="dashboard-section-heading">
       <h2 id="calendar-title">训练日历</h2>
     </header>
 
-    <div class="dashboard-card">
-      <div class="training-calendar-card">
-        <p v-if="isLoading" class="calendar-status">正在读取训练记录…</p>
-        <p v-else-if="error" class="calendar-status calendar-error" role="alert">
-          {{ error }}
-        </p>
-        <div v-else>
-          <ol class="calendar-weekdays" aria-hidden="true">
-            <li v-for="weekday in CALENDAR_WEEKDAYS" :key="weekday">{{ weekday }}</li>
-          </ol>
-          <div
-            ref="calendarScroll"
-            class="calendar-scroll"
-            role="region"
-            aria-label="可上下滑动的训练日历"
-            tabindex="0"
-          >
-            <ol class="calendar-grid">
-              <li
-                v-for="calendarDay in days"
-                :key="calendarDay.date"
-                class="calendar-day"
-                :class="{ today: calendarDay.isToday, future: calendarDay.isFuture }"
+    <div v-if="isLoading || error" class="dashboard-card">
+      <p v-if="isLoading" class="calendar-status">正在读取训练记录…</p>
+      <p v-else class="calendar-status calendar-error" role="alert">
+        {{ error }}
+      </p>
+    </div>
+    <template v-else>
+      <ol class="calendar-weekdays" aria-hidden="true">
+        <li v-for="weekday in CALENDAR_WEEKDAYS" :key="weekday">{{ weekday }}</li>
+      </ol>
+      <div class="dashboard-card training-calendar-card">
+        <div
+          ref="calendarScroll"
+          class="calendar-scroll"
+          role="region"
+          aria-label="可上下滑动的训练日历"
+          tabindex="0"
+        >
+          <ol class="calendar-grid">
+            <li
+              v-for="calendarDay in days"
+              :key="calendarDay.date"
+              class="calendar-day"
+              :class="{ future: calendarDay.isFuture }"
+            >
+              <time
+                :datetime="calendarDay.date"
+                :aria-current="calendarDay.isToday ? 'date' : undefined"
+                :aria-label="getCalendarDayAriaLabel(calendarDay)"
               >
-                <time
-                  :datetime="calendarDay.date"
-                  :aria-label="getCalendarDayAriaLabel(calendarDay)"
-                >
-                  <strong>{{ formatCalendarDay(calendarDay) }}</strong>
-                </time>
-                <span
-                  v-if="calendarDay.bodyPart"
-                  class="training-day-part"
-                  :data-part="calendarDay.bodyPart"
-                >
-                  {{ calendarDay.bodyPart === '手臂' ? '臂' : calendarDay.bodyPart }}
-                </span>
-                <span v-else-if="calendarDay.isFuture" class="calendar-empty">—</span>
-              </li>
-            </ol>
-          </div>
+                {{ formatCalendarDay(calendarDay) }}
+              </time>
+              <span
+                v-if="calendarDay.bodyPart"
+                class="training-day-part"
+                :data-part="calendarDay.bodyPart"
+              >
+                {{ calendarDay.bodyPart === '手臂' ? '臂' : calendarDay.bodyPart }}
+              </span>
+            </li>
+          </ol>
         </div>
       </div>
-    </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
+.training-calendar {
+  --calendar-inset: 12px;
+  --calendar-row-height: 76px;
+  --calendar-row-gap: 8px;
+}
+
 .training-calendar-card {
-  padding: 12px;
-  border: 1px solid #e4e9e1;
-  border-radius: var(--radius-card);
-  background: #f7f9f5;
-  color: #17211a;
+  padding: 8px var(--calendar-inset);
 }
 
 .calendar-weekdays,
@@ -103,20 +105,27 @@ watch(
   margin: 0;
   padding: 0;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
   list-style: none;
 }
 
 .calendar-weekdays {
-  margin-bottom: 8px;
-  color: #718078;
-  font-size: var(--text-micro);
-  font-weight: 700;
+  align-items: center;
+  min-height: 30px;
+  margin-bottom: 5px;
+  padding-inline: var(--calendar-inset);
+  color: #5c6a61;
+  font-size: var(--text-caption);
+  font-weight: 650;
   text-align: center;
 }
 
+.calendar-grid {
+  grid-auto-rows: var(--calendar-row-height);
+  row-gap: var(--calendar-row-gap);
+}
+
 .calendar-scroll {
-  height: 130px;
+  height: calc(2 * var(--calendar-row-height) + var(--calendar-row-gap));
   overflow-y: auto;
   scroll-snap-type: y proximity;
   scrollbar-width: none;
@@ -131,15 +140,10 @@ watch(
 .calendar-day {
   display: flex;
   min-width: 0;
-  height: 62px;
   align-items: center;
   flex-direction: column;
   gap: 3px;
-  padding: 6px 3px;
-  border: 1px solid var(--training-day-tile-edge);
-  border-radius: var(--radius-control);
-  background: #fff;
-  color: #405047;
+  padding: 3px 2px;
 }
 
 .calendar-day:nth-child(7n + 1) {
@@ -147,28 +151,29 @@ watch(
 }
 
 .calendar-day time {
-  display: block;
-}
-
-.calendar-day time strong {
-  color: inherit;
+  display: grid;
+  min-width: 28px;
+  height: 28px;
+  padding-inline: 3px;
+  place-items: center;
+  border-radius: var(--radius-pill);
   font-size: var(--text-body);
   font-variant-numeric: tabular-nums;
+  font-weight: 650;
 }
 
-.calendar-empty {
-  font-size: var(--text-body);
-  font-weight: 800;
+.calendar-day .training-day-part {
+  max-width: 36px;
+  border-radius: 5px;
 }
 
 .calendar-day.future {
-  border-color: #f0f2ed;
-  background: #fafbf8;
-  color: #a7afa9;
+  color: #747c77;
 }
 
-.calendar-day.today {
-  box-shadow: inset 0 0 0 2px var(--training-day-selected);
+.calendar-day time[aria-current='date'] {
+  background: var(--training-day-selected);
+  color: #fff;
 }
 
 .calendar-status {
