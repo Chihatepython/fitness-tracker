@@ -812,6 +812,9 @@ a {
 }
 
 .weekday-slot {
+  --slot-radius: var(--radius-control);
+  --slot-border-width: 1px;
+  --slot-inline-padding: 3px;
   position: relative;
   width: 100%;
   min-width: 0;
@@ -820,10 +823,10 @@ a {
   align-items: center;
   justify-content: flex-start;
   gap: 4px;
-  padding: 4px 3px;
+  padding: 4px var(--slot-inline-padding);
   overflow: hidden;
-  border: 1px dashed #ced8ce;
-  border-radius: var(--radius-control);
+  border: var(--slot-border-width) dashed #ced8ce;
+  border-radius: var(--slot-radius);
   background: #f5f7f2;
   color: #a0aaa3;
   cursor: pointer;
@@ -894,8 +897,20 @@ a {
 }
 
 .slot-part {
+  --slot-part-radius: calc(var(--slot-radius) - var(--slot-border-width) - var(--slot-inline-padding));
+  position: relative;
   min-height: 35px;
   gap: 1px;
+  border-radius: var(--slot-part-radius);
+}
+
+.slot-part::after {
+  position: absolute;
+  inset-inline: var(--slot-part-radius);
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: #b8bcb7;
+  content: '';
 }
 
 .slot-part-count {
