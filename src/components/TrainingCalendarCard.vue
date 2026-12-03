@@ -148,7 +148,7 @@ watch(
   align-items: center;
   flex-direction: column;
   gap: 3px;
-  padding: 3px 2px;
+  padding-block: 3px;
 }
 
 .calendar-day:nth-child(7n + 1) {
@@ -169,7 +169,7 @@ watch(
 }
 
 .calendar-day .training-day-part {
-  max-width: 36px;
+  width: calc(100% - 8px);
   border-radius: 5px;
 }
 
