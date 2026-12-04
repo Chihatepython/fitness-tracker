@@ -31,7 +31,7 @@ const router = useRouter()
 const plan = ref<CloudWeeklyPlan>()
 const cloudPlans = ref<CloudWeeklyPlan[]>([])
 const schedule = ref<WeeklyPlanSchedule>()
-const selectedCardId = ref<string>()
+const selectedSlotIndex = ref<number>()
 const isLoading = ref(true)
 const isSaving = ref(false)
 const isDirty = ref(false)
@@ -68,7 +68,10 @@ const plannedSetsByExercise = computed<Partial<Record<ExerciseId, number>>>(() =
 )
 
 const selectedCard = computed(() =>
-  schedule.value?.cards.find((card) => card.id === selectedCardId.value),
+  selectedSlotIndex.value === undefined ? undefined : getCardForWeekday(selectedSlotIndex.value),
+)
+const selectedSetCount = computed(() =>
+  selectedCard.value ? getCardSetCount(selectedCard.value) : 0,
 )
 
 const allocatedSetsByExercise = computed<Partial<Record<ExerciseId, number>>>(() => {
@@ -135,6 +138,11 @@ function getCardForWeekday(index: number): WeeklyPlanDayCard | undefined {
   return cardId ? schedule.value?.cards.find((card) => card.id === cardId) : undefined
 }
 
+const slotSetCounts = computed(() => PLAN_DAYS.map((_, index) => {
+  const card = getCardForWeekday(index)
+  return card ? getCardSetCount(card) : 0
+}))
+
 const slotPartTotals = computed(() => PLAN_DAYS.map((_, index) => {
   const totals = new Map<SchedulePart, number>()
   for (const { exerciseId, sets } of getCardForWeekday(index)?.exercises ?? []) {
@@ -156,7 +164,7 @@ function markChanged(message: string): void {
   savedMessage.value = message
 }
 
-function createCard(weekdayIndex?: number): void {
+function createCard(weekdayIndex: number, exerciseId: ExerciseId): void {
   if (!schedule.value) return
 
   const usedNumbers = schedule.value.cards.flatMap((card) => {
@@ -165,10 +173,9 @@ function createCard(weekdayIndex?: number): void {
   })
   const nextNumber = Math.max(0, ...usedNumbers) + 1
   const card = createWeeklyPlanDayCard(nextNumber)
+  card.exercises.push({ exerciseId, sets: 1 })
   schedule.value.cards.push(card)
-  if (weekdayIndex !== undefined) schedule.value.weekdayCardIds[weekdayIndex] = card.id
-  selectedCardId.value = card.id
-  markChanged('未保存')
+  schedule.value.weekdayCardIds[weekdayIndex] = card.id
 }
 
 function handleWeekdaySlotClick(targetIndex: number, event: MouseEvent): void {
@@ -178,13 +185,7 @@ function handleWeekdaySlotClick(targetIndex: number, event: MouseEvent): void {
   }
   if (!schedule.value) return
 
-  const targetId = schedule.value.weekdayCardIds[targetIndex] ?? null
-  if (targetId) {
-    selectedCardId.value = targetId
-    return
-  }
-
-  createCard(targetIndex)
+  selectedSlotIndex.value = targetIndex
 }
 
 function getSlotBounds(index: number): DOMRect | undefined {
@@ -198,7 +199,7 @@ function pointerInSlot(bounds: DOMRect | undefined, x: number, y: number): boole
 function startWeekdayPress(index: number, event: PointerEvent): void {
   if (!event.isPrimary || event.button !== 0 || press) return
   suppressSlotClick = false
-  if (isSaving.value || !getCardForWeekday(index)) return
+  if (isSaving.value || !slotSetCounts.value[index]) return
 
   const button = event.currentTarget as HTMLButtonElement
   button.setPointerCapture(event.pointerId)
@@ -295,7 +296,7 @@ function finishWeekdayPress(event: PointerEvent): void {
       skipSwapMotion.value = true
       assignments[sourceIndex] = assignments[targetIndex] ?? null
       assignments[targetIndex] = sourceId
-      selectedCardId.value = sourceId
+      selectedSlotIndex.value = targetIndex
       markChanged('未保存')
     }
   }
@@ -317,17 +318,21 @@ function getWeekdaySlotStyle(index: number): Record<string, string> | undefined 
 }
 
 function addExerciseSet(exerciseId: ExerciseId): void {
-  if (!selectedCard.value) return
+  const targetIndex = selectedSlotIndex.value
+  if (targetIndex === undefined) return
 
   const plannedSets = plannedSetsByExercise.value[exerciseId] ?? 0
   const allocatedSets = allocatedSetsByExercise.value[exerciseId] ?? 0
   if (allocatedSets >= plannedSets) return
 
-  const existing = selectedCard.value.exercises.find(
-    (exercise) => exercise.exerciseId === exerciseId,
-  )
-  if (existing) existing.sets += 1
-  else selectedCard.value.exercises.push({ exerciseId, sets: 1 })
+  const card = selectedCard.value
+  if (!card) {
+    createCard(targetIndex, exerciseId)
+  } else {
+    const existing = card.exercises.find((exercise) => exercise.exerciseId === exerciseId)
+    if (existing) existing.sets += 1
+    else card.exercises.push({ exerciseId, sets: 1 })
+  }
 
   markChanged('未保存')
 }
@@ -362,11 +367,8 @@ function handleClear(): void {
 
   window.clearTimeout(clearConfirmationTimer)
   const emptySchedule = createEmptyWeeklyPlanSchedule(plan.value.startDate)
-  const firstCard = createWeeklyPlanDayCard(1)
-  emptySchedule.cards.push(firstCard)
-  emptySchedule.weekdayCardIds[0] = firstCard.id
   schedule.value = emptySchedule
-  selectedCardId.value = firstCard.id
+  selectedSlotIndex.value = 0
   markChanged('未保存')
 }
 
@@ -403,7 +405,7 @@ async function loadSchedule(planId: unknown): Promise<void> {
   window.clearTimeout(clearConfirmationTimer)
   plan.value = undefined
   schedule.value = undefined
-  selectedCardId.value = undefined
+  selectedSlotIndex.value = undefined
 
   try {
     if (typeof planId !== 'string' || !planId) throw new Error('没有指定要安排的云端计划')
@@ -426,18 +428,9 @@ async function loadSchedule(planId: unknown): Promise<void> {
       ),
     )
 
-    if (!schedule.value.cards.length) {
-      const firstCard = createWeeklyPlanDayCard(1)
-      schedule.value.cards.push(firstCard)
-      schedule.value.weekdayCardIds[0] = firstCard.id
-      selectedCardId.value = firstCard.id
-      isDirty.value = true
-      savedMessage.value = '未保存'
-    } else {
-      const firstAssignedCardId = schedule.value.weekdayCardIds.find(Boolean)
-      selectedCardId.value = firstAssignedCardId ?? schedule.value.cards[0]?.id
-      savedMessage.value = '已保存'
-    }
+    savedMessage.value = '已保存'
+    const firstOccupiedIndex = slotSetCounts.value.findIndex((count) => count > 0)
+    selectedSlotIndex.value = Math.max(0, firstOccupiedIndex)
   } catch (error: unknown) {
     if (version === scheduleLoadVersion) {
       errorMessage.value = error instanceof Error ? error.message : '读取云端安排失败'
@@ -561,20 +554,21 @@ onBeforeUnmount(() => {
               type="button"
               class="weekday-slot"
               :class="{
-                occupied: getCardForWeekday(index),
-                selected: getCardForWeekday(index)?.id === selectedCardId,
+                occupied: (slotSetCounts[index] ?? 0) > 0,
+                selected: selectedSlotIndex === index,
                 lifted: liftedSlot?.index === index,
                 'swap-preview': previewSlot?.index === index,
               }"
               :style="getWeekdaySlotStyle(index)"
-              :aria-label="`${day}${getCardForWeekday(index)?.name ?? '未安排'}`"
+              :aria-label="`${day}${slotSetCounts[index] ? getCardForWeekday(index)?.name : '未安排'}`"
+              :aria-pressed="selectedSlotIndex === index"
               @pointerdown="startWeekdayPress(index, $event)"
               @contextmenu.prevent
               @click="handleWeekdaySlotClick(index, $event)"
             >
-              <template v-if="getCardForWeekday(index)">
+              <template v-if="slotSetCounts[index]">
                 <div class="slot-set-count">
-                  <span>{{ getCardSetCount(getCardForWeekday(index)!) }}组</span>
+                  <span>{{ slotSetCounts[index] }}组</span>
                 </div>
                 <div class="slot-part-list">
                   <span
@@ -585,6 +579,7 @@ onBeforeUnmount(() => {
                     :aria-label="`${part} ${sets} 组`"
                   >
                     <span>{{ getPartLabel(part) }}</span>
+                    <span class="slot-part-divider" aria-hidden="true"></span>
                     <span class="slot-part-count">{{ sets }}</span>
                   </span>
                 </div>
@@ -599,7 +594,7 @@ onBeforeUnmount(() => {
         <article class="day-detail">
           <header>
             <h2>训练日详情</h2>
-            <strong>{{ selectedCard ? getCardSetCount(selectedCard) : 0 }}组</strong>
+            <strong v-if="selectedSetCount">{{ selectedSetCount }}组</strong>
           </header>
 
           <div v-if="selectedCard?.exercises.length" class="day-exercise-list">
@@ -622,7 +617,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <p v-else class="detail-empty">从下方动作池点击加入，每次加入一组。</p>
+          <p v-else class="detail-empty">当天未安排训练，可从下方加入动作。</p>
         </article>
 
         <aside class="analysis-placeholder">
@@ -638,7 +633,7 @@ onBeforeUnmount(() => {
         <header class="section-heading">
           <div>
             <h2 id="action-pool-title">待分配动作</h2>
-            <p>点击动作，为当前选中的训练日加入一组</p>
+            <p>{{ selectedSlotIndex !== undefined ? '点击动作，为当前选中的训练日加入一组' : '请先选择一个训练日' }}</p>
           </div>
           <strong>{{ totalPlannedSets - totalAllocatedSets }}组</strong>
         </header>
@@ -648,6 +643,7 @@ onBeforeUnmount(() => {
             v-for="item in remainingExercises"
             :key="item.plannedExercise.exerciseId"
             type="button"
+            :disabled="selectedSlotIndex === undefined"
             @click="addExerciseSet(item.plannedExercise.exerciseId)"
           >
             <span>{{ getPartLabel(item.definition.bodyPart) }}</span>
@@ -898,19 +894,18 @@ a {
 
 .slot-part {
   --slot-part-radius: calc(var(--slot-radius) - var(--slot-border-width) - var(--slot-inline-padding));
-  position: relative;
   min-height: 35px;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  row-gap: 2px;
   border-radius: var(--slot-part-radius);
+  line-height: 1;
 }
 
-.slot-part::after {
-  position: absolute;
-  inset-inline: var(--slot-part-radius);
-  top: calc(50% - 0.5px);
+.slot-part-divider {
   height: 1px;
+  margin-inline: var(--slot-part-radius);
   background: #b8bcb7;
-  content: '';
 }
 
 .slot-part-count {
@@ -1110,6 +1105,11 @@ a {
   color: #55705c;
   font-size: var(--text-micro);
   font-weight: 800;
+}
+
+.action-pool-grid button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .action-pool-grid strong {
