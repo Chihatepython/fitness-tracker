@@ -73,18 +73,19 @@ watch(
               >
                 {{ formatCalendarDay(calendarDay) }}
               </time>
-              <template v-if="calendarDay.bodyParts.length">
-                <span
-                  v-for="part in calendarDay.bodyParts"
-                  :key="part"
-                  class="training-day-part"
-                  :data-part="part"
-                  aria-hidden="true"
-                >
-                  {{ part === '手臂' ? '臂' : part }}
-                </span>
-              </template>
-              <span v-else class="calendar-empty" aria-hidden="true"></span>
+              <div class="calendar-day-marks" aria-hidden="true">
+                <template v-if="calendarDay.bodyParts.length">
+                  <span
+                    v-for="part in calendarDay.bodyParts"
+                    :key="part"
+                    class="training-day-part"
+                    :data-part="part"
+                  >
+                    {{ part === '手臂' ? '臂' : part }}
+                  </span>
+                </template>
+                <span v-else class="calendar-empty"></span>
+              </div>
             </li>
           </ol>
         </div>
@@ -168,8 +169,16 @@ watch(
   font-weight: 650;
 }
 
-.calendar-day .training-day-part {
+.calendar-day-marks {
+  display: flex;
   width: calc(100% - 8px);
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.calendar-day-marks .training-day-part {
   border-radius: 5px;
 }
 
