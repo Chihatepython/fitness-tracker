@@ -174,7 +174,6 @@ watch(
   width: calc(100% - 8px);
   flex: 1;
   flex-direction: column;
-  justify-content: center;
   gap: 3px;
 }
 
@@ -185,6 +184,7 @@ watch(
 .calendar-empty {
   display: grid;
   min-height: 18px;
+  margin-block: auto;
   place-items: center;
   color: #747c77;
 }
