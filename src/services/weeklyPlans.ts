@@ -189,3 +189,25 @@ export async function updateWeeklyPlanSchedule(
 
   if (error) throw error
 }
+
+export async function updateWeeklyPlanStartDate(
+  userId: string,
+  planId: string,
+  currentStartDate: string,
+  startDate: string,
+): Promise<void> {
+  if (currentStartDate === startDate) return
+  if (!supabase) throw new Error('尚未配置 Supabase')
+
+  const { data, error } = await supabase
+    .from('weekly_plans')
+    .update({ start_date: startDate })
+    .eq('user_id', userId)
+    .eq('id', planId)
+    .eq('start_date', currentStartDate)
+    .select('id')
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) throw new Error('开始日期已变更或计划不可用，请返回后重新打开。')
+}

@@ -50,6 +50,11 @@ const router = createRouter({
       meta: { tab: 'plan' },
     },
     {
+      path: '/plan/schedule/start',
+      name: 'weekly-plan-start',
+      component: () => import('@/views/WeeklyPlanStartView.vue'),
+    },
+    {
       path: '/performance/:exerciseId/first-set',
       name: 'exercise-first-set',
       component: ExerciseFirstSetView,

@@ -531,6 +531,14 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else-if="schedule">
+      <RouterLink
+        v-if="!isSaving"
+        class="plan-start-link"
+        :to="{ name: 'weekly-plan-start', query: { plan: plan.id } }"
+      >
+        <span>计划开始日期</span>
+        <span>{{ plan.startDate.slice(0, 4) }}年{{ Number(plan.startDate.slice(5, 7)) }}月{{ Number(plan.startDate.slice(8, 10)) }}日 <span aria-hidden="true">›</span></span>
+      </RouterLink>
       <section class="week-board" aria-label="七日训练安排">
         <div class="weekday-labels" aria-hidden="true">
           <span v-for="day in PLAN_DAYS" :key="day">{{ day }}</span>
@@ -754,6 +762,28 @@ a {
 .action-pool {
   width: 95%;
   margin: 0 auto;
+}
+
+.plan-start-link {
+  display: flex;
+  width: 95%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-panel);
+  background: #fff;
+  color: inherit;
+  font-size: var(--text-body);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.plan-start-link > :last-child {
+  color: var(--training-day-selected);
+  text-align: right;
 }
 
 .week-board {
