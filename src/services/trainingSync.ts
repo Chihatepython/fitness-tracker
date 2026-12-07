@@ -5,6 +5,7 @@ import {
   createTrainingSetId,
   createTrainingSetSyncMetaKey,
   ensureLocalTrainingSetsQueuedForSync,
+  getActiveSyncAccountId,
   getAllTrainingSetSyncMeta,
   getAllTrainingSetOutboxEntries,
   recordTrainingSetOutboxFailure,
@@ -433,6 +434,7 @@ async function pushPendingEntries(
 
 export async function synchronizeTrainingSets(accountId: string): Promise<TrainingSyncResult> {
   if (!supabase) throw new Error('尚未配置 Supabase')
+  if (accountId !== getActiveSyncAccountId()) throw new Error('登录账户已变更，请重新打开应用')
   if (!navigator.onLine) throw new Error('当前处于离线状态，修改已保存在本机并等待同步')
 
   await claimUnassignedTrainingSetOutboxEntries(accountId)

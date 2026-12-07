@@ -1,3 +1,5 @@
+import { resolveLocalTrainingScope } from './domain/localTrainingScope'
+
 export const DATABASE_NAME = 'fitness-tracker'
 export const DATABASE_VERSION = 3
 export const SETS_STORE_NAME = 'sets'
@@ -8,7 +10,13 @@ export const SYNC_STATE_STORE_NAME = 'sync_state'
 export const TRAINING_DATA_CHANGED_EVENT = 'fitness-training-data-changed'
 export const TRAINING_DATA_SYNCED_EVENT = 'fitness-training-data-synced'
 
-const ACTIVE_SYNC_ACCOUNT_KEY = 'fitness-tracker:active-sync-account'
+let localDatabaseName = DATABASE_NAME
+let localAccountId: string | undefined
+
+export function initializeLocalTrainingScope(accountId?: string): void {
+  localDatabaseName = resolveLocalTrainingScope(localStorage, DATABASE_NAME, accountId)
+  localAccountId = accountId
+}
 
 export const BODY_PARTS = ['手臂', '肩', '背', '胸', '腿'] as const
 
@@ -561,15 +569,7 @@ export function createTrainingSetId(): string {
 }
 
 export function getActiveSyncAccountId(): string | undefined {
-  return localStorage.getItem(ACTIVE_SYNC_ACCOUNT_KEY) ?? undefined
-}
-
-export function setActiveSyncAccountId(accountId?: string): void {
-  if (accountId) {
-    localStorage.setItem(ACTIVE_SYNC_ACCOUNT_KEY, accountId)
-  } else {
-    localStorage.removeItem(ACTIVE_SYNC_ACCOUNT_KEY)
-  }
+  return localAccountId
 }
 
 export function createTrainingSetOutboxId(entityId: string): string {
@@ -707,7 +707,7 @@ let databasePromise: Promise<IDBDatabase> | undefined
 
 export function openFitnessDatabase(): Promise<IDBDatabase> {
   databasePromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION)
+    const request = indexedDB.open(localDatabaseName, DATABASE_VERSION)
 
     request.onupgradeneeded = () => {
       const database = request.result

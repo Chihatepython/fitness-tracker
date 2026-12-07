@@ -2,8 +2,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import {
   getAllTrainingSetOutboxEntries,
+  getActiveSyncAccountId,
   getSyncState,
-  setActiveSyncAccountId,
   TRAINING_DATA_CHANGED_EVENT,
 } from '@/database'
 import { synchronizeTrainingSets } from '@/services/trainingSync'
@@ -27,7 +27,6 @@ async function refreshPendingCount(): Promise<void> {
 
 async function setAccount(accountId?: string): Promise<void> {
   currentAccountId = accountId
-  if (accountId) setActiveSyncAccountId(accountId)
   status.value = ''
   error.value = ''
   conflictCount.value = 0
@@ -42,7 +41,7 @@ async function setAccount(accountId?: string): Promise<void> {
 }
 
 async function syncNow(): Promise<void> {
-  if (!currentAccountId) return
+  if (!currentAccountId || currentAccountId !== getActiveSyncAccountId()) return
 
   if (syncPromise) {
     syncRequestedWhileRunning = true

@@ -384,6 +384,7 @@ export function useTrainingDashboard() {
     importError.value = ''
 
     try {
+      if (file.size > 25 * 1024 * 1024) throw new Error('备份文件太大，最多支持 25 MB。')
       const fileValue = JSON.parse(await file.text()) as unknown
       const importedTrainingSets = parseTrainingSetImport(fileValue)
       const currentTrainingSets = await getAllTrainingSets()
