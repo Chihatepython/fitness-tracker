@@ -254,6 +254,7 @@ async function checkForUpdate(): Promise<void> {
       </section>
 
       <RouterLink class="performance-link" to="/performance">训练表现</RouterLink>
+      <RouterLink class="performance-link" :to="{ name: 'exercise-library' }">动作库</RouterLink>
     </template>
   </main>
 </template>

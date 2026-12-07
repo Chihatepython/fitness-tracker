@@ -32,6 +32,12 @@ const router = createRouter({
       meta: { tab: 'me' },
     },
     {
+      path: '/me/exercises',
+      name: 'exercise-library',
+      component: () => import('@/views/ExerciseLibraryView.vue'),
+      meta: { tab: 'me' },
+    },
+    {
       path: '/performance',
       name: 'training-performance',
       component: TrainingPerformanceView,
