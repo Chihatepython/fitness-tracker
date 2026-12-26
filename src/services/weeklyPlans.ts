@@ -217,8 +217,14 @@ export async function setPlanExecution(
   })
   if (error) {
     if (error.code === 'PGRST202') throw new Error('云端计划正在升级，请稍后再设置执行状态。')
-    if (error.message.includes('PLAN_CHANGED') || error.code === '23505') {
-      throw new Error('计划已在其他设备变更，请返回排期后重新确认。')
+    if (error.message.includes('PLAN_CHANGED')) {
+      throw new Error('计划或执行状态已更新，请返回排期后重新确认。')
+    }
+    if (error.code === '23505') {
+      if (error.message.includes('weekly_plans_user_id_start_date_key')) {
+        throw new Error('计划开始日期与另一份计划冲突，请稍后重试。')
+      }
+      throw new Error('计划启用冲突，请返回排期刷新后重试。')
     }
     if (error.code === '23514') throw new Error('请先为计划安排至少一组动作。')
     throw new Error('无法确认执行状态，请检查网络后返回排期刷新。')
