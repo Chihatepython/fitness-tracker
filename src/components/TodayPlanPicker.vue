@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { usePageScrollLock } from '@/composables/usePageScrollLock'
 import type { TodaySelection } from '@/composables/useTodayPlan'
 import { EXERCISE_NAMES } from '@/database'
-import { partLabel } from '@/services/weeklyPlanSchedule'
+import PlanDayPicker from '@/components/PlanDayPicker.vue'
 
 const props = defineProps<{ selection: TodaySelection; count: number }>()
 const emit = defineEmits<{ apply: [day: number] }>()
@@ -86,34 +86,7 @@ watch(
       </div>
       <h3>换个训练日</h3>
       <div class="board">
-        <div class="week">
-          <button
-            v-for="day in selection.days"
-            :key="day.day"
-            type="button"
-            :aria-label="day.label + (day.sets ? '，' + day.sets + ' 组' : '')"
-            :aria-pressed="draft === day.day"
-            :disabled="!day.sets"
-            @click="draft = day.day"
-          >
-            D{{ day.day }}
-            <span class="day">
-              <template v-if="day.sets">
-                <b>{{ day.sets }}组</b>
-                <span
-                  v-for="[part, sets] in day.parts"
-                  :key="part"
-                  class="training-day-part"
-                  :data-part="part"
-                >
-                  {{ partLabel(part) }}
-                  <small>{{ sets }}</small>
-                </span>
-              </template>
-              <template v-else>休</template>
-            </span>
-          </button>
-        </div>
+        <PlanDayPicker v-model="draft" :days="selection.days" />
         <ul v-if="preview?.sets" aria-live="polite">
           <li v-for="item in preview.exercises" :key="item.exerciseId">
             {{ EXERCISE_NAMES[item.exerciseId] }}
@@ -274,65 +247,6 @@ h3 {
   padding: 10px;
 }
 
-.week {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.week button {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-items: center;
-  color: #65736b;
-  font-weight: 650;
-}
-
-.day {
-  display: flex;
-  width: 100%;
-  min-height: 109px;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 3px;
-  border: 1px solid var(--training-day-tile-edge);
-  border-radius: var(--radius-control);
-  color: #405047;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.week button:disabled .day {
-  justify-content: center;
-  border: 1px dashed #ced8ce;
-  background: #f5f7f2;
-  color: #65736b;
-}
-
-.week [aria-pressed='true'] .day {
-  border-color: var(--training-day-selected);
-  box-shadow: inset 0 0 0 1px var(--training-day-selected);
-}
-
-.training-day-part {
-  min-height: 35px;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 2px;
-  line-height: 1;
-}
-
-.training-day-part small {
-  margin-inline: 20%;
-  padding-top: 2px;
-  border-top: 1px solid #b8bcb7;
-  color: var(--training-day-set-ink);
-  font-size: var(--text-caption);
-  font-weight: 500;
-}
-
 ul {
   margin: 11px 0 0;
   padding: 8px 3px 0;
@@ -378,12 +292,6 @@ button:disabled {
   }
   .board {
     padding-inline: 5px;
-  }
-  .week {
-    gap: 2px;
-  }
-  .day b {
-    font-size: var(--text-caption);
   }
 }
 </style>

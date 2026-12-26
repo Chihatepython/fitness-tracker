@@ -6,7 +6,10 @@ import WeeklyPlanMenu from '@/components/WeeklyPlanMenu.vue'
 import WeeklyPlanSteps from '@/components/WeeklyPlanSteps.vue'
 import { useSupabaseAuth } from '@/composables/useSupabaseAuth'
 import { EXERCISES, type BodyPart, type ExerciseId, type MuscleWeights } from '@/database'
+import { getLocalDate } from '@/domain/trainingStats'
 import type { WeeklyPlanDayCard, WeeklyPlanSchedule } from '@/domain/weeklyPlan'
+import { planCyclePosition } from '@/domain/planStartCalendar'
+import { rememberPlan } from '@/domain/planSelection'
 import {
   listWeeklyPlans,
   updateWeeklyPlanSchedule,
@@ -15,6 +18,7 @@ import {
 import {
   createEmptyWeeklyPlanSchedule,
   createWeeklyPlanDayCard,
+  getPlanDays,
   normalizeWeeklyPlanSchedule,
   reconcileWeeklyPlanSchedule,
 } from '@/services/weeklyPlanSchedule'
@@ -31,6 +35,13 @@ const router = useRouter()
 const plan = ref<CloudWeeklyPlan>()
 const cloudPlans = ref<CloudWeeklyPlan[]>([])
 const schedule = ref<WeeklyPlanSchedule>()
+const running = computed(() => cloudPlans.value.find((item) => item.isEnabled))
+const currentDay = computed(() => {
+  const current = plan.value
+  if (!current?.isEnabled) return undefined
+  const position = planCyclePosition(current.startDate, getLocalDate())
+  return position && getPlanDays(current)[position.day - 1]
+})
 const selectedSlotIndex = ref<number>()
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -372,8 +383,22 @@ function handleClear(): void {
   markChanged('未保存')
 }
 
+async function openExecution() {
+  if (!plan.value || isSaving.value) return
+  if (isDirty.value) {
+    if (!window.confirm('先保存当前排期，再设置执行计划？')) return
+    await handleSave()
+    if (isDirty.value) return
+  }
+  await router.push({ name: 'weekly-plan-start', query: { plan: plan.value.id } })
+}
+
 async function handleSave(): Promise<void> {
   if (!plan.value || !schedule.value) return
+  if (plan.value.isEnabled && !slotSetCounts.value.some(Boolean)) {
+    errorMessage.value = '执行中的计划不能清空，请先停止执行。'
+    return
+  }
 
   isSaving.value = true
   errorMessage.value = ''
@@ -421,6 +446,7 @@ async function loadSchedule(planId: unknown): Promise<void> {
     if (!selectedPlan) throw new Error('找不到这个云端计划')
 
     plan.value = selectedPlan
+    rememberPlan(userId, selectedPlan.id)
     schedule.value = reconcileWeeklyPlanSchedule(
       normalizeWeeklyPlanSchedule(selectedPlan.schedule, selectedPlan.startDate),
       Object.fromEntries(
@@ -430,7 +456,7 @@ async function loadSchedule(planId: unknown): Promise<void> {
 
     savedMessage.value = '已保存'
     const firstOccupiedIndex = slotSetCounts.value.findIndex((count) => count > 0)
-    selectedSlotIndex.value = Math.max(0, firstOccupiedIndex)
+    selectedSlotIndex.value = currentDay.value ? currentDay.value.day - 1 : Math.max(0, firstOccupiedIndex)
   } catch (error: unknown) {
     if (version === scheduleLoadVersion) {
       errorMessage.value = error instanceof Error ? error.message : '读取云端安排失败'
@@ -485,6 +511,7 @@ onBeforeUnmount(() => {
         :name="plan?.name ?? '云端计划'"
         :active-id="plan?.id"
         :plans="cloudPlans"
+        show-execution
         :disabled="isLoading || isSaving"
         @select="selectCloudPlan"
         @create="startNewPlan"
@@ -518,7 +545,7 @@ onBeforeUnmount(() => {
     </WeeklyPlanSteps>
 
     <p v-if="errorMessage" class="page-state error" role="alert">{{ errorMessage }}</p>
-    <p v-else-if="isLoading" class="page-state">正在读取云端计划…</p>
+    <p v-if="isLoading" class="page-state">正在读取云端计划…</p>
     <section v-else-if="!plan" class="empty-state">
       <strong>没有可用的云端计划</strong>
       <span>返回七天训练计划后重新选择。</span>
@@ -531,14 +558,21 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else-if="schedule">
-      <RouterLink
-        v-if="!isSaving"
+      <button
         class="plan-start-link"
-        :to="{ name: 'weekly-plan-start', query: { plan: plan.id } }"
+        type="button"
+        :disabled="isSaving || (!plan.isEnabled && !slotSetCounts.some(Boolean))"
+        @click="openExecution"
       >
-        <span>计划开始日期</span>
-        <span>{{ plan.startDate.slice(0, 4) }}年{{ Number(plan.startDate.slice(5, 7)) }}月{{ Number(plan.startDate.slice(8, 10)) }}日 <span aria-hidden="true">›</span></span>
-      </RouterLink>
+        <span :class="{ running: plan.isEnabled }">{{ plan.isEnabled ? '执行中' : '未启用' }}</span>
+        <span v-if="currentDay">今天 {{ currentDay.label }} ›</span>
+        <span v-else-if="plan.isEnabled || slotSetCounts.some(Boolean)">启用计划 ›</span>
+        <span v-else>请先安排动作</span>
+      </button>
+      <button v-if="running && !plan.isEnabled" type="button" class="running-link" @click="selectCloudPlan(running.id)">
+        当前执行：{{ running.name }} ›
+      </button>
+      <p v-else-if="!running" class="running-link">当前没有执行中的计划</p>
       <section class="week-board" aria-label="七日训练安排">
         <div class="weekday-labels" aria-hidden="true">
           <span v-for="day in PLAN_DAYS" :key="day">{{ day }}</span>
@@ -764,7 +798,23 @@ a {
   margin: 0 auto;
 }
 
+.running-link {
+  display: block;
+  width: 95%;
+  margin: 0 auto 8px;
+  padding: 0 6px;
+  border: 0;
+  color: #5c6a61;
+  text-align: left;
+  background: none;
+  font-size: var(--text-caption);
+}
+
+button.running-link, .plan-start-link:enabled { cursor: pointer; }
+.plan-start-link .running { color: var(--training-day-selected); }
+.plan-start-link:disabled > :last-child { color: #67736c; }
 .plan-start-link {
+  border: 0;
   display: flex;
   width: 95%;
   min-height: 44px;

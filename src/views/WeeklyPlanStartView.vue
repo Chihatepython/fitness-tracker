@@ -2,91 +2,94 @@
 import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 
+import PlanDayPicker from '@/components/PlanDayPicker.vue'
 import { useSupabaseAuth } from '@/composables/useSupabaseAuth'
-import { canChoosePlanStart, getPlanStartCalendar, planCyclePosition } from '@/domain/planStartCalendar'
+import { cycleAnchor, getPlanStartCalendar, planCyclePosition } from '@/domain/planStartCalendar'
 import { CALENDAR_WEEKDAYS, getLocalDate } from '@/domain/trainingStats'
-import { listWeeklyPlans, updateWeeklyPlanStartDate, type CloudWeeklyPlan } from '@/services/weeklyPlans'
+import { listWeeklyPlans, setPlanExecution, type CloudWeeklyPlan } from '@/services/weeklyPlans'
 import { getPlanDays, partLabel } from '@/services/weeklyPlanSchedule'
 
 const route = useRoute()
 const router = useRouter()
 const { initialize, session } = useSupabaseAuth()
 const plan = ref<CloudWeeklyPlan>()
+const running = ref<CloudWeeklyPlan>()
 const today = ref(getLocalDate())
-const start = ref('')
+const day = ref(1)
 const ownerId = ref('')
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 
-const partsByDay = computed(() => {
-  if (!plan.value) return []
-  return getPlanDays(plan.value).map(({ parts }) => parts.slice(0, 2).map(([part]) => part))
+const days = computed(() => (plan.value ? getPlanDays(plan.value) : []))
+const original = computed(() =>
+  plan.value?.isEnabled ? planCyclePosition(plan.value.startDate, today.value)?.day : undefined,
+)
+const selected = computed(() => days.value[day.value - 1])
+const tomorrow = computed(() => days.value[day.value % 7])
+const hasSets = computed(() => days.value.some((item) => item.sets))
+const nextTraining = computed(() => {
+  for (let i = 1; i <= 7; i++) {
+    const next = days.value[(day.value - 1 + i) % 7]
+    if (next?.sets) return { label: next.label, offset: i }
+  }
+  return undefined
 })
-
-const calendar = computed(() => getPlanStartCalendar(today.value, start.value).map((entry) => ({
-  ...entry,
-  parts: entry.position ? partsByDay.value[entry.position.day - 1] ?? [] : [],
-})))
-const todayPosition = computed(() => planCyclePosition(start.value, today.value))
-const isUnchanged = computed(() => start.value === plan.value?.startDate)
-
-function dateLabel(date: string, includeYear = false) {
-  const year = date.slice(0, 4)
-  return `${includeYear ? `${year}年` : ''}${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
-}
+const action = computed(() => {
+  if (plan.value?.isEnabled) return '保存并返回'
+  return running.value ? '切换并启用' : '立即启用'
+})
+const start = computed(() => cycleAnchor(today.value, day.value))
+const calendar = computed(() =>
+  getPlanStartCalendar(today.value, start.value).map((entry) => ({
+    ...entry,
+    parts: entry.position ? (days.value[entry.position.day - 1]?.parts.slice(0, 2) ?? []) : [],
+  })),
+)
 
 function dayLabel(date: string) {
-  const day = Number(date.slice(8, 10))
-  return day === 1 ? `${Number(date.slice(5, 7))}/1` : String(day)
+  const n = Number(date.slice(8, 10))
+  return n === 1 ? Number(date.slice(5, 7)) + '/1' : String(n)
 }
 
-function describeDay(entry: (typeof calendar.value)[number]) {
-  return [
-    dateLabel(entry.date),
-    entry.date === today.value ? '今天' : '',
-    entry.date === start.value ? '计划开始日期' : '',
-    entry.position ? `第${entry.position.round}轮，第${entry.position.day}天，${entry.parts.join('、') || '休息'}` : '这份计划尚未开始',
-    entry.selectable ? '' : '不可选为开始日期',
-  ].filter(Boolean).join('，')
-}
-
-watch(() => route.query.plan, async (id, _, onCleanup) => {
-  let outdated = false
-  onCleanup(() => { outdated = true })
-  loading.value = true
-  plan.value = undefined
-  error.value = ''
-  try {
-    await initialize()
-    const userId = session.value?.user.id
-    if (!userId) throw new Error('请先在「我的」登录云同步账户')
-    if (typeof id !== 'string' || !id) throw new Error('没有指定训练计划')
-    const plans = await listWeeklyPlans(userId)
-    if (outdated) return
-    const current = plans.find((item) => item.id === id)
-    if (!current) throw new Error('找不到这个训练计划')
-    ownerId.value = userId
-    start.value = current.startDate
-    plan.value = current
-  } catch (cause: unknown) {
-    if (!outdated) error.value = cause instanceof Error ? cause.message : '无法读取训练计划'
-  } finally {
-    if (!outdated) loading.value = false
-  }
-}, { immediate: true })
-
-function selectStart(date: string) {
-  if (saving.value || !canChoosePlanStart(date, today.value)) return
-  start.value = date
-  error.value = ''
-}
+watch(
+  () => route.query.plan,
+  async (id, _, onCleanup) => {
+    let outdated = false
+    onCleanup(() => {
+      outdated = true
+    })
+    loading.value = true
+    plan.value = undefined
+    error.value = ''
+    try {
+      await initialize()
+      const userId = session.value?.user.id
+      if (!userId) throw new Error('请先在「我的」登录云同步账户')
+      if (typeof id !== 'string' || !id) throw new Error('没有指定训练计划')
+      const plans = await listWeeklyPlans(userId)
+      if (outdated) return
+      const current = plans.find((item) => item.id === id)
+      if (!current) throw new Error('找不到这个训练计划')
+      ownerId.value = userId
+      running.value = plans.find((item) => item.isEnabled)
+      plan.value = current
+      day.value = original.value ?? 1
+    } catch (cause: unknown) {
+      if (!outdated) error.value = cause instanceof Error ? cause.message : '无法读取训练计划'
+    } finally {
+      if (!outdated) loading.value = false
+    }
+  },
+  { immediate: true },
+)
 
 function returnToSchedule() {
   const id = route.query.plan
-  const destination = typeof id === 'string' && id
-    ? { name: 'weekly-schedule', query: { plan: id } }
-    : { name: 'weekly-plan' }
+  const destination =
+    typeof id === 'string' && id
+      ? { name: 'weekly-schedule', query: { plan: id } }
+      : { name: 'weekly-plan' }
   if (window.history.state?.back === router.resolve(destination).fullPath) {
     router.back()
     return
@@ -94,17 +97,21 @@ function returnToSchedule() {
   return router.replace(destination)
 }
 
-async function save() {
+async function save(stop = false) {
   const current = plan.value
   if (!current || saving.value) return
-  if (isUnchanged.value) {
-    await returnToSchedule()
+  if (
+    stop &&
+    (!current.isEnabled ||
+      !window.confirm(
+        '停止执行' + current.name + '？今天将切换为自由训练，计划和已练记录都会保留。',
+      ))
+  )
     return
-  }
-  if (!canChoosePlanStart(start.value, getLocalDate())) {
+  if (today.value !== getLocalDate()) {
     today.value = getLocalDate()
-    start.value = current.startDate
-    error.value = '可选日期已更新，请重新选择。'
+    day.value = original.value ?? 1
+    error.value = '日期已变化，请重新确认今天的训练日。'
     return
   }
   if (session.value?.user.id !== ownerId.value) {
@@ -114,9 +121,9 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    await updateWeeklyPlanStartDate(ownerId.value, current.id, current.startDate, start.value)
+    await setPlanExecution(ownerId.value, current, running.value, stop ? null : start.value)
   } catch (cause: unknown) {
-    error.value = cause instanceof Error ? cause.message : '无法保存开始日期，请重试。'
+    error.value = cause instanceof Error ? cause.message : '无法保存，请重试。'
     return
   } finally {
     saving.value = false
@@ -131,61 +138,103 @@ onBeforeRouteUpdate(() => !saving.value)
 <template>
   <main class="plan-start-page">
     <div class="plan-start-content">
-      <h1>设置计划开始日期</h1>
+      <header>
+        <button type="button" :disabled="saving" @click="returnToSchedule">‹ 排期</button>
+        <strong>{{ plan?.name }}</strong>
+        <span v-if="plan">{{ plan.isEnabled ? '执行中' : '未启用' }}</span>
+      </header>
       <p v-if="loading" class="plan-state" role="status">正在读取训练计划…</p>
+      <p v-else-if="plan && !hasSets" class="plan-state">请先在排期页安排至少一组动作。</p>
       <template v-else-if="plan">
+        <h1>今天从哪天开始练？</h1>
+        <p class="subtitle">选择今天对应的训练日，之后每七天循环。</p>
+        <div class="picker">
+          <PlanDayPicker v-model="day" :days="days" allow-rest :disabled="saving" />
+        </div>
+        <div class="preview">
+          <strong>排期预览</strong>
+          <span>今天 · {{ Number(today.slice(5, 7)) }}月{{ Number(today.slice(8)) }}日</span>
+        </div>
         <ol class="plan-weekdays" aria-hidden="true">
           <li v-for="weekday in CALENDAR_WEEKDAYS" :key="weekday">{{ weekday }}</li>
         </ol>
-        <section class="plan-calendar" aria-label="四周训练计划日历">
-          <button
+        <section class="plan-calendar" aria-label="四周训练计划预览">
+          <div
             v-for="entry in calendar"
             :key="entry.date"
-            type="button"
             class="calendar-date"
             :class="{
               planned: entry.position,
               'first-round': entry.position?.round === 1,
               'even-round': entry.position && entry.position.round % 2 === 0,
-              'odd-round': entry.position && entry.position.round > 1 && entry.position.round % 2 === 1,
+              'odd-round':
+                entry.position && entry.position.round > 1 && entry.position.round % 2 === 1,
               'cycle-start': entry.beginsCycle,
               'cycle-end': entry.endsCycle,
               'week-start': entry.beginsWeek,
               'week-end': entry.endsWeek,
             }"
-            :disabled="saving || !entry.selectable"
-            :aria-label="describeDay(entry)"
-            :aria-pressed="entry.date === start"
             :aria-current="entry.date === today ? 'date' : undefined"
-            @click="selectStart(entry.date)"
           >
-            <time :datetime="entry.date" :class="{ 'month-start': entry.date.endsWith('-01') }">{{ dayLabel(entry.date) }}</time>
-            <div v-if="entry.position" class="day-marks" :class="{ later: entry.position.round > 1 }" aria-hidden="true">
-              <span v-for="part in entry.parts" :key="part" class="training-day-part" :data-part="part">{{ partLabel(part) }}</span>
-              <span v-if="entry.parts.length === 0" class="rest-mark"></span>
+            <time :datetime="entry.date" :class="{ 'month-start': entry.date.endsWith('-01') }">{{
+              dayLabel(entry.date)
+            }}</time>
+            <div
+              v-if="entry.position"
+              class="day-marks"
+              :class="{ later: entry.position.round > 1 }"
+            >
+              <span
+                v-for="[part] in entry.parts"
+                :key="part"
+                class="training-day-part"
+                :data-part="part"
+                >{{ partLabel(part) }}</span
+              >
+              <span v-if="entry.parts.length === 0" class="rest-mark" aria-label="休息"></span>
             </div>
-          </button>
+          </div>
         </section>
-
-        <div class="plan-summary" aria-live="polite" aria-atomic="true">
-          <p><strong>{{ isUnchanged ? '目前的开始日期' : '新的开始日期' }}：{{ dateLabel(start, start.slice(0, 4) !== today.slice(0, 4)) }}</strong></p>
-          <p v-if="todayPosition">
-            今天对应计划的第 {{ todayPosition.day }} 天{{ (partsByDay[todayPosition.day - 1] ?? []).length ? '。' : '，是休息日。' }}
-            <template v-if="!isUnchanged && start < today">过去的训练记录不会补填。</template>
+        <div class="plan-summary" aria-live="polite">
+          <div class="row">
+            <strong>今天 {{ selected?.label }}</strong
+            ><strong>明天 {{ tomorrow?.label }}</strong>
+          </div>
+          <p v-if="!selected?.sets && nextTraining">
+            今天休息，{{ nextTraining.offset === 1 ? '明天' : nextTraining.offset + ' 天后' }}练
+            {{ nextTraining.label }}。
           </p>
-          <p v-else>这份计划还没开始，到 {{ dateLabel(start) }} 才开始第 1 天。</p>
-        </div>
-        <div class="cycle-key" aria-label="色带说明">
-          <span><i class="first-round"></i>首轮</span>
-          <span><i class="even-round"></i>第 2、4…轮</span>
-          <span><i class="odd-round"></i>第 3、5…轮</span>
+          <p>
+            <template v-if="plan.isEnabled">调整会改变之后的排期。</template>
+            <template v-else-if="running">启用后，{{ running.name }} 会停止执行并保留。</template>
+            <template v-else>确认后立即生效。</template>
+            已练记录会保留。
+          </p>
         </div>
       </template>
       <p v-if="error" class="plan-state error" role="alert">{{ error }}</p>
       <div class="plan-actions">
-        <button type="button" class="cancel" :disabled="saving" @click="returnToSchedule">取消并返回</button>
-        <button type="button" class="save" :disabled="loading || saving || !plan" @click="save">{{ saving ? '正在保存…' : '保存并返回' }}</button>
+        <button type="button" class="cancel" :disabled="saving" @click="returnToSchedule">
+          取消并返回
+        </button>
+        <button
+          type="button"
+          class="save"
+          :disabled="loading || saving || !hasSets || day === original"
+          @click="save()"
+        >
+          {{ saving ? '正在保存…' : action }}
+        </button>
       </div>
+      <button
+        v-if="plan?.isEnabled"
+        type="button"
+        class="stop"
+        :disabled="saving"
+        @click="save(true)"
+      >
+        停止执行
+      </button>
     </div>
   </main>
 </template>
@@ -201,9 +250,62 @@ onBeforeRouteUpdate(() => !saving.value)
   color: #18251d;
 }
 
-.plan-start-content { max-width: 520px; margin-inline: auto; }
-h1 { margin: 0 0 14px; font-size: var(--text-title); }
-.plan-weekdays, .plan-calendar {
+.plan-start-content {
+  max-width: 520px;
+  margin-inline: auto;
+}
+header,
+.row,
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--text-body);
+}
+header button,
+.stop {
+  background: none;
+  color: var(--training-day-selected);
+  border: 0;
+  cursor: pointer;
+  font-size: var(--text-body);
+  font-weight: 650;
+  min-height: 44px;
+}
+.stop {
+  display: block;
+  margin: 6px auto;
+  color: #ad453d;
+}
+h1 {
+  margin: 10px 0 4px;
+  font-size: var(--text-title);
+}
+.subtitle,
+.preview span,
+header span {
+  font-size: var(--text-caption);
+  color: #5c6a61;
+}
+.picker,
+.plan-summary {
+  padding: 12px 10px;
+  border-radius: var(--radius-panel);
+  background: #fff;
+}
+.preview {
+  margin: 16px 3px 10px;
+}
+.plan-summary .row {
+  margin-bottom: 7px;
+}
+.plan-summary p {
+  font-size: var(--text-caption);
+}
+.plan-weekdays,
+.plan-calendar {
   --calendar-gap: 8px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -211,8 +313,19 @@ h1 { margin: 0 0 14px; font-size: var(--text-title); }
   padding-inline: 12px;
   text-align: center;
 }
-.plan-weekdays { margin: 0 0 9px; list-style: none; color: #5c6a61; font-size: var(--text-caption); font-weight: 650; }
-.plan-calendar { gap: 9px var(--calendar-gap); padding-block: 10px; border-radius: var(--radius-panel); background: #fff; }
+.plan-weekdays {
+  margin: 0 0 9px;
+  list-style: none;
+  color: #5c6a61;
+  font-size: var(--text-caption);
+  font-weight: 650;
+}
+.plan-calendar {
+  gap: 9px var(--calendar-gap);
+  padding-block: 10px;
+  border-radius: var(--radius-panel);
+  background: #fff;
+}
 .calendar-date {
   position: relative;
   isolation: isolate;
@@ -229,8 +342,9 @@ h1 { margin: 0 0 14px; font-size: var(--text-title); }
   touch-action: manipulation;
   font: inherit;
 }
-.calendar-date:disabled { color: #5c6a61; }
-.calendar-date:disabled:not(.planned) { color: #68726b; }
+.calendar-date:not(.planned) {
+  color: #7b8680;
+}
 .calendar-date time {
   display: grid;
   place-items: center;
@@ -242,13 +356,23 @@ h1 { margin: 0 0 14px; font-size: var(--text-title); }
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-time.month-start { color: var(--month-blue); font-weight: 750; }
-.calendar-date[aria-current='date'] time { background: var(--training-day-selected); color: #fff; }
-.calendar-date[aria-pressed='true']:not([aria-current='date']) time { background: #fff; box-shadow: inset 0 0 0 1.5px var(--training-day-selected); }
-.calendar-date[aria-pressed='true'][aria-current='date'] time { box-shadow: 0 0 0 1px #fff, 0 0 0 2px var(--training-day-selected); }
-.first-round { --band: color-mix(in srgb, var(--cycle-green) 51%, white); }
-.even-round { --band: color-mix(in srgb, var(--cycle-green) 9%, white); }
-.odd-round { --band: color-mix(in srgb, var(--cycle-green) 32%, white); }
+time.month-start {
+  color: var(--month-blue);
+  font-weight: 750;
+}
+.calendar-date[aria-current='date'] time {
+  background: var(--training-day-selected);
+  color: #fff;
+}
+.first-round {
+  --band: color-mix(in srgb, var(--cycle-green) 51%, white);
+}
+.even-round {
+  --band: color-mix(in srgb, var(--cycle-green) 9%, white);
+}
+.odd-round {
+  --band: color-mix(in srgb, var(--cycle-green) 32%, white);
+}
 .calendar-date.planned::before {
   content: '';
   pointer-events: none;
@@ -258,27 +382,87 @@ time.month-start { color: var(--month-blue); font-weight: 750; }
   height: 29px;
   background: var(--band);
 }
-.calendar-date.week-start::before { inset-inline-start: 0; }
-.calendar-date.week-end::before { inset-inline-end: 0; }
-.calendar-date.cycle-start::before { inset-inline-start: 1px; border-start-start-radius: 10px; border-end-start-radius: 10px; }
-.calendar-date.cycle-end::before { inset-inline-end: 1px; border-start-end-radius: 10px; border-end-end-radius: 10px; }
-.day-marks { display: flex; flex-direction: column; gap: 3px; }
-.day-marks .training-day-part { border-radius: 5px; }
-.day-marks.later .training-day-part { background: color-mix(in srgb, var(--day-part-bg, #e8ece6) 40%, white); }
-.rest-mark { width: 12px; height: 2px; align-self: center; margin-block: auto; border-radius: var(--radius-pill); background: #747c77; }
-.plan-summary, .plan-state { margin: 12px 2px 0; color: #5c6a61; font-size: var(--text-body); }
-.plan-summary p { margin: 0 0 4px; }
-.plan-summary strong { color: var(--training-day-selected); }
-.plan-state.error { color: #a23736; }
-.cycle-key { display: flex; gap: 13px; flex-wrap: wrap; margin: 9px 2px 0; color: #5c6a61; font-size: var(--text-caption); }
-.cycle-key span { display: inline-flex; gap: 5px; align-items: center; }
-.cycle-key i { width: 17px; height: 9px; border-radius: 4px; background: var(--band); }
-.plan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
-.plan-actions button { min-height: 44px; padding: 5px 8px; border-radius: var(--radius-pill); font: inherit; font-weight: 650; }
-.cancel { background: #fff; border: 1px solid #dce3d9; color: var(--training-day-selected); }
-.save { background: var(--training-day-selected); border: 1px solid var(--training-day-selected); color: #fff; }
-.plan-actions button:disabled { opacity: 0.55; }
+.calendar-date.week-start::before {
+  inset-inline-start: 0;
+}
+.calendar-date.week-end::before {
+  inset-inline-end: 0;
+}
+.calendar-date.cycle-start::before {
+  inset-inline-start: 1px;
+  border-start-start-radius: 10px;
+  border-end-start-radius: 10px;
+}
+.calendar-date.cycle-end::before {
+  inset-inline-end: 1px;
+  border-start-end-radius: 10px;
+  border-end-end-radius: 10px;
+}
+.day-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.day-marks .training-day-part {
+  border-radius: 5px;
+}
+.day-marks.later .training-day-part {
+  background: color-mix(in srgb, var(--day-part-bg, #e8ece6) 40%, white);
+}
+.rest-mark {
+  width: 12px;
+  height: 2px;
+  align-self: center;
+  margin-block: auto;
+  border-radius: var(--radius-pill);
+  background: #747c77;
+}
+.plan-summary,
+.plan-state {
+  margin: 12px 2px 0;
+  color: #5c6a61;
+  font-size: var(--text-body);
+}
+.plan-summary p {
+  margin: 0 0 4px;
+}
+.plan-summary strong {
+  color: var(--training-day-selected);
+}
+.plan-state.error {
+  color: #a23736;
+}
+.plan-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 18px;
+}
+.plan-actions button {
+  min-height: 44px;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-weight: 650;
+}
+.cancel {
+  background: #fff;
+  border: 1px solid #dce3d9;
+  color: var(--training-day-selected);
+}
+.save {
+  background: var(--training-day-selected);
+  border: 1px solid var(--training-day-selected);
+  color: #fff;
+}
+.plan-actions button:disabled {
+  opacity: 0.55;
+}
 @media (max-width: 385px) {
-  .plan-weekdays, .plan-calendar { --calendar-gap: 4px; padding-inline: 6px; }
+  .plan-weekdays,
+  .plan-calendar {
+    --calendar-gap: 4px;
+    padding-inline: 6px;
+  }
 }
 </style>

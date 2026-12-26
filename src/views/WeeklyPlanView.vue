@@ -6,7 +6,8 @@ import WeeklyPlanMenu from '@/components/WeeklyPlanMenu.vue'
 import WeeklyPlanSteps from '@/components/WeeklyPlanSteps.vue'
 import { useSupabaseAuth } from '@/composables/useSupabaseAuth'
 import { EXERCISES, type ExerciseId } from '@/database'
-import { MUSCLE_GROUPS, type MuscleName, type MuscleRegion } from '@/domain/trainingStats'
+import { getLocalDate, MUSCLE_GROUPS, type MuscleName, type MuscleRegion } from '@/domain/trainingStats'
+import { preferredPlan, rememberPlan } from '@/domain/planSelection'
 import { vSegmentHighlight } from '@/directives/segmentHighlight'
 import type {
   WeeklyPlanDraftContent,
@@ -61,7 +62,7 @@ const selectedPart = ref<BoardPart>('肩')
 const incomingBoardPart = ref<BoardPart>()
 const selectedExercisePart = ref<PlanPart>('肩')
 const exerciseScope = ref<ExerciseScope>('related')
-const startDate = ref(getUpcomingMonday())
+const startDate = ref(getLocalDate())
 const targets = ref<WeeklyPlanMuscleTarget[]>([])
 const plannedSets = ref<Partial<Record<ExerciseId, number>>>({})
 const activeSchedule = ref<WeeklyPlanSchedule>(createEmptyWeeklyPlanSchedule(startDate.value))
@@ -281,23 +282,6 @@ function getMusclesForPart(part: BoardPart): MuscleName[] {
   ])
 }
 
-function getUpcomingMonday(): string {
-  const date = new Date()
-  date.setHours(12, 0, 0, 0)
-  const day = date.getDay()
-  const daysUntilMonday = day === 1 ? 0 : day === 0 ? 1 : 8 - day
-  date.setDate(date.getDate() + daysUntilMonday)
-
-  return toLocalDateString(date)
-}
-
-function toLocalDateString(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-
-  return `${year}-${month}-${day}`
-}
 
 function formatSetCount(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '')
@@ -677,6 +661,11 @@ async function handleSave(): Promise<void> {
     activeSchedule.value = schedule
 
     if (activeCloudPlanId.value) {
+      if (activeCloudPlan.value?.isEnabled && !schedule.cards.some(
+        (card) => schedule.weekdayCardIds.includes(card.id) && card.exercises.length,
+      )) {
+        throw new Error('执行中的计划需要至少一组已排期的动作。请先在排期页停止执行。')
+      }
       await updateWeeklyPlan(userId, activeCloudPlanId.value, content, schedule)
       await loadCloudPlans()
       statusMessage.value = '已保存'
@@ -684,6 +673,7 @@ async function handleSave(): Promise<void> {
       const createdPlanId = await createWeeklyPlan(userId, content, schedule)
       await loadCloudPlans()
       activeCloudPlanId.value = createdPlanId
+      rememberPlan(userId, createdPlanId)
       await setActivePlanRoute(createdPlanId)
       statusMessage.value = '已保存'
     }
@@ -728,6 +718,7 @@ async function openCloudPlan(plan: CloudWeeklyPlan): Promise<void> {
   }
 
   activeCloudPlanId.value = plan.id
+  if (session.value) rememberPlan(session.value.user.id, plan.id)
   startDate.value = plan.startDate
   targets.value = plan.targets.map((target) => ({ ...target }))
   plannedSets.value = Object.fromEntries(
@@ -753,7 +744,7 @@ async function startNewPlan(): Promise<void> {
   }
 
   activeCloudPlanId.value = undefined
-  startDate.value = getUpcomingMonday()
+  startDate.value = getLocalDate()
   targets.value = []
   plannedSets.value = {}
   activeSchedule.value = createEmptyWeeklyPlanSchedule(startDate.value)
@@ -805,30 +796,27 @@ async function initializePlan(): Promise<void> {
 
     const requestedPlanId = typeof route.query.plan === 'string' ? route.query.plan : undefined
     const requestedPlan = cloudPlans.value.find((plan) => plan.id === requestedPlanId)
-    const latestPlan = cloudPlans.value.at(-1)
+    const preferred = preferredPlan(session.value?.user.id ?? '', cloudPlans.value)
 
     if (route.query.new === '1') {
       await startNewPlan()
     } else if (requestedPlan) {
       await openCloudPlan(requestedPlan)
-    } else if (latestPlan) {
-      // A bare /plan is the tab entry. Explicit Step ① links include the plan ID.
+    } else if (preferred) {
       if (route.query.plan === undefined) {
         const planned = Object.fromEntries(
-          latestPlan.exercises.map((exercise) => [exercise.exerciseId, exercise.plannedSets]),
+          preferred.exercises.map((exercise) => [exercise.exerciseId, exercise.plannedSets]),
         )
-        const schedule = reconcileWeeklyPlanSchedule(latestPlan.schedule, planned)
+        const schedule = reconcileWeeklyPlanSchedule(preferred.schedule, planned)
         const hasAssignedSets = schedule.cards.some(
           (card) => schedule.weekdayCardIds.includes(card.id) && card.exercises.length > 0,
         )
-
-        if (hasAssignedSets) {
-          await router.replace({ name: 'weekly-schedule', query: { plan: latestPlan.id } })
+        if (preferred.isEnabled || hasAssignedSets) {
+          await router.replace({ name: 'weekly-schedule', query: { plan: preferred.id } })
           return
         }
       }
-
-      await openCloudPlan(latestPlan)
+      await openCloudPlan(preferred)
     } else {
       await startNewPlan()
       // An untouched empty form is not an unsaved edit.

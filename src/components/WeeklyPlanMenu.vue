@@ -4,7 +4,8 @@ import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 defineProps<{
   name: string
   activeId?: string
-  plans: readonly { id: string; name: string }[]
+  plans: readonly { id: string; name: string; isEnabled?: boolean }[]
+  showExecution?: boolean
   loading?: boolean
   error?: string
   disabled?: boolean
@@ -71,6 +72,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
           @click="close(true); emit('select', item.id)"
         >
           {{ item.name }}
+          <small v-if="showExecution" class="execution" :class="{ running: item.isEnabled }">
+            {{ item.isEnabled ? '执行中' : '未启用' }}
+          </small>
           <span v-if="item.id === activeId" aria-hidden="true">✓</span>
         </button>
       </div>
@@ -115,4 +119,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
 .plan-menu-list button[aria-current='true'] { background: #e3ecdf; font-weight: 800; }
 .plan-menu button:focus-visible { outline: 2px solid #46634d; outline-offset: -2px; }
 .plan-menu button:disabled { opacity: 0.6; cursor: default; }
+.execution { margin-left: auto; margin-right: 10px; color: #68756e; font-size: var(--text-caption); font-weight: 500; }
+.execution.running { color: var(--training-day-selected); font-weight: 700; }
 </style>

@@ -51,16 +51,12 @@ export function useTodayPlan(enabled: Readonly<Ref<boolean>>, date: Readonly<Ref
   const context = computed(() => {
     const result = loadedPlans.value
     if (!enabled.value || !result || result.accountId !== accountId.value) return
-    const planFor = (day: string) => result.plans.filter((plan) => plan.startDate <= day).at(-1)
-    const plan = planFor(date.value)
+    const plan = result.plans.find((item) => item.isEnabled)
     if (!plan) return
     const original = planCyclePosition(plan.startDate, date.value)?.day
     if (!original) return
     const days = getPlanDays(plan)
-    const nextDate = new Date(Date.parse(date.value) + 86_400_000).toISOString().slice(0, 10)
-    const nextPlan = planFor(nextDate)
-    const tomorrow =
-      nextPlan && nextPlan.id !== plan.id ? getPlanDays(nextPlan)[0] : days[original % 7]
+    const tomorrow = days[original % 7]
     return {
       key: 'fitness-tracker:today-choice:' + result.accountId,
       scope: [date.value, plan.id, plan.startDate].join(':'),

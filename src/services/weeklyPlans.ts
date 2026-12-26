@@ -1,5 +1,5 @@
 import { isExerciseId } from '@/database'
-import { MUSCLE_GROUPS, type MuscleName } from '@/domain/trainingStats'
+import { getLocalDate, MUSCLE_GROUPS, type MuscleName } from '@/domain/trainingStats'
 import {
   WEEKLY_PLAN_SCHEMA_VERSION,
   type WeeklyPlanDraftContent,
@@ -13,6 +13,7 @@ import { normalizeWeeklyPlanSchedule } from '@/services/weeklyPlanSchedule'
 interface WeeklyPlanRow {
   id: string
   start_date: string
+  is_enabled?: boolean
   schema_version: number
   targets: unknown
   exercises: unknown
@@ -25,6 +26,7 @@ export interface CloudWeeklyPlan extends WeeklyPlanDraftContent {
   id: string
   name: string
   schemaVersion: number
+  isEnabled?: boolean
   createdAt: string
   updatedAt: string
   schedule: WeeklyPlanSchedule
@@ -104,6 +106,7 @@ function mapRows(rows: WeeklyPlanRow[]): CloudWeeklyPlan[] {
     name: `训练计划${index + 1}`,
     schemaVersion: row.schema_version,
     startDate: row.start_date,
+    isEnabled: row.is_enabled,
     targets: normalizeTargets(row.targets),
     exercises: normalizeExercises(row.exercises),
     schedule: normalizeWeeklyPlanSchedule(row.schedule, row.start_date),
@@ -117,13 +120,20 @@ export async function listWeeklyPlans(userId: string): Promise<CloudWeeklyPlan[]
 
   const { data, error } = await supabase
     .from('weekly_plans')
-    .select('id,start_date,schema_version,targets,exercises,schedule,created_at,updated_at')
+    .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
 
   if (error) throw error
 
-  return mapRows((data ?? []) as WeeklyPlanRow[])
+  const plans = mapRows((data ?? []) as WeeklyPlanRow[])
+  // During rollout only: never infer an active plan when the new flag is false.
+  if (plans.length && plans[0]?.isEnabled === undefined) {
+    const today = getLocalDate()
+    const previous = plans.filter((plan) => plan.startDate <= today).at(-1)
+    if (previous) previous.isEnabled = true
+  }
+  return plans
 }
 
 export async function createWeeklyPlan(
@@ -137,6 +147,7 @@ export async function createWeeklyPlan(
     .from('weekly_plans')
     .insert({
       user_id: userId,
+      is_enabled: false,
       start_date: content.startDate,
       schema_version: WEEKLY_PLAN_SCHEMA_VERSION,
       targets: content.targets,
@@ -146,6 +157,7 @@ export async function createWeeklyPlan(
     .select('id')
     .single()
 
+  if (error?.code === 'PGRST204') throw new Error('云端计划正在升级，请稍后再新建计划。')
   if (error) throw error
 
   return (data as { id: string }).id
@@ -162,7 +174,6 @@ export async function updateWeeklyPlan(
   const { error } = await supabase
     .from('weekly_plans')
     .update({
-      start_date: content.startDate,
       schema_version: WEEKLY_PLAN_SCHEMA_VERSION,
       targets: content.targets,
       exercises: content.exercises,
@@ -190,24 +201,31 @@ export async function updateWeeklyPlanSchedule(
   if (error) throw error
 }
 
-export async function updateWeeklyPlanStartDate(
+export async function setPlanExecution(
   userId: string,
-  planId: string,
-  currentStartDate: string,
-  startDate: string,
+  target: CloudWeeklyPlan,
+  running: CloudWeeklyPlan | undefined,
+  start: string | null,
 ): Promise<void> {
-  if (currentStartDate === startDate) return
   if (!supabase) throw new Error('尚未配置 Supabase')
-
-  const { data, error } = await supabase
-    .from('weekly_plans')
-    .update({ start_date: startDate })
-    .eq('user_id', userId)
-    .eq('id', planId)
-    .eq('start_date', currentStartDate)
-    .select('id')
-    .maybeSingle()
-
-  if (error) throw error
-  if (!data) throw new Error('开始日期已变更或计划不可用，请返回后重新打开。')
+  const { error } = await supabase.rpc('set_weekly_plan_execution', {
+    p_plan: target.id,
+    p_start: start,
+    p_expected_plan: running?.id ?? null,
+    p_expected_version: running?.updatedAt ?? null,
+    p_target_version: target.updatedAt,
+  })
+  if (error) {
+    if (error.code === 'PGRST202') throw new Error('云端计划正在升级，请稍后再设置执行状态。')
+    if (error.message.includes('PLAN_CHANGED') || error.code === '23505') {
+      throw new Error('计划已在其他设备变更，请返回排期后重新确认。')
+    }
+    if (error.code === '23514') throw new Error('请先为计划安排至少一组动作。')
+    throw new Error('无法确认执行状态，请检查网络后返回排期刷新。')
+  }
+  try {
+    localStorage.removeItem('fitness-tracker:today-choice:' + userId)
+  } catch {
+    // A blocked local preference must not turn a committed switch into a failed one.
+  }
 }
