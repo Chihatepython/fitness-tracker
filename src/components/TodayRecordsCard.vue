@@ -62,6 +62,7 @@ watch(exerciseGroups, (groups) => {
   <section class="dashboard-section" aria-labelledby="today-title">
     <header class="dashboard-section-heading">
       <h2 id="today-title">训练明细</h2>
+      <slot name="action" />
     </header>
 
     <div class="dashboard-card">

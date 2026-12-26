@@ -3,13 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 
 import { useSupabaseAuth } from '@/composables/useSupabaseAuth'
-import { EXERCISES, type BodyPart, type MuscleWeights } from '@/database'
 import { canChoosePlanStart, getPlanStartCalendar, planCyclePosition } from '@/domain/planStartCalendar'
 import { CALENDAR_WEEKDAYS, getLocalDate } from '@/domain/trainingStats'
 import { listWeeklyPlans, updateWeeklyPlanStartDate, type CloudWeeklyPlan } from '@/services/weeklyPlans'
-import { reconcileWeeklyPlanSchedule } from '@/services/weeklyPlanSchedule'
-
-type CalendarPart = BodyPart | '前臂'
+import { getPlanDays, partLabel } from '@/services/weeklyPlanSchedule'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,26 +18,10 @@ const ownerId = ref('')
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
-const definitions = new Map(EXERCISES.map((exercise) => [exercise.id, exercise]))
 
 const partsByDay = computed(() => {
   if (!plan.value) return []
-  const schedule = reconcileWeeklyPlanSchedule(plan.value.schedule, Object.fromEntries(
-    plan.value.exercises.map(({ exerciseId, plannedSets }) => [exerciseId, plannedSets]),
-  ))
-  const cards = new Map(schedule.cards.map((card) => [card.id, card]))
-  return schedule.weekdayCardIds.map((id) => {
-    const totals = new Map<CalendarPart, number>()
-    for (const { exerciseId, sets } of (id ? cards.get(id)?.exercises ?? [] : [])) {
-      const exercise = definitions.get(exerciseId)
-      if (!exercise) continue
-      const weights: MuscleWeights = exercise.muscleWeights
-      const part = exercise.bodyPart === '手臂' && (weights?.肱桡肌 === 1 || weights?.前臂伸肌群 === 1)
-        ? '前臂' : exercise.bodyPart
-      totals.set(part, (totals.get(part) ?? 0) + sets)
-    }
-    return [...totals.entries()].sort((left, right) => right[1] - left[1]).slice(0, 2).map(([part]) => part)
-  })
+  return getPlanDays(plan.value).map(({ parts }) => parts.slice(0, 2).map(([part]) => part))
 })
 
 const calendar = computed(() => getPlanStartCalendar(today.value, start.value).map((entry) => ({
@@ -58,10 +39,6 @@ function dateLabel(date: string, includeYear = false) {
 function dayLabel(date: string) {
   const day = Number(date.slice(8, 10))
   return day === 1 ? `${Number(date.slice(5, 7))}/1` : String(day)
-}
-
-function partLabel(part: CalendarPart) {
-  return part === '手臂' ? '臂' : part === '前臂' ? '前' : part
 }
 
 function describeDay(entry: (typeof calendar.value)[number]) {

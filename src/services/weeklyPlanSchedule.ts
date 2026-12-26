@@ -1,13 +1,49 @@
-import { isExerciseId, type ExerciseId } from '@/database'
+import { EXERCISES, isExerciseId, type BodyPart, type ExerciseId, type MuscleWeights } from '@/database'
 import {
   WEEKLY_PLAN_SCHEDULE_SCHEMA_VERSION,
   type WeeklyPlanDayCard,
   type WeeklyPlanDayExercise,
+  type WeeklyPlanExercise,
   type WeeklyPlanSchedule,
 } from '@/domain/weeklyPlan'
 
 const STORAGE_KEY = 'fitness-tracker:weekly-plan-schedule:v1'
 const WEEKDAY_COUNT = 7
+const definitions = new Map(EXERCISES.map((exercise) => [exercise.id, exercise]))
+
+export type SchedulePart = BodyPart | '前臂'
+
+export function partLabel(part: SchedulePart) {
+  return part === '手臂' ? '臂' : part === '前臂' ? '前' : part
+}
+
+export function getPlanDays(plan: { schedule: WeeklyPlanSchedule; exercises: WeeklyPlanExercise[] }) {
+  const schedule = reconcileWeeklyPlanSchedule(
+    plan.schedule,
+    Object.fromEntries(plan.exercises.map(({ exerciseId, plannedSets }) => [exerciseId, plannedSets])),
+  )
+  const cards = new Map(schedule.cards.map((card) => [card.id, card]))
+  return schedule.weekdayCardIds.map((id, index) => {
+    const exercises = (id && cards.get(id)?.exercises) || []
+    const totals = new Map<SchedulePart, number>()
+    for (const { exerciseId, sets } of exercises) {
+      const exercise = definitions.get(exerciseId)
+      if (!exercise) continue
+      const weights: MuscleWeights = exercise.muscleWeights
+      const part = exercise.bodyPart === '手臂' && (weights.肱桡肌 === 1 || weights.前臂伸肌群 === 1)
+        ? '前臂' : exercise.bodyPart
+      totals.set(part, (totals.get(part) ?? 0) + sets)
+    }
+    const parts = [...totals.entries()].sort((a, b) => b[1] - a[1])
+    return {
+      day: index + 1,
+      exercises,
+      parts,
+      sets: exercises.reduce((sum, item) => sum + item.sets, 0),
+      label: 'D' + (index + 1) + ' · ' + (parts.map(([part]) => part).join('、') || '休息'),
+    }
+  })
+}
 
 function createCardId(): string {
   return crypto.randomUUID()

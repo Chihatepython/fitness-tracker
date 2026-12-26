@@ -439,24 +439,28 @@ export function useTrainingDashboard() {
     }
   }
 
+  function refreshLocalDay() {
+    currentTime.value = Date.now()
+    const date = getLocalDate()
+    if (date !== todayDate.value) {
+      todayDate.value = date
+      void loadTodaySets()
+    }
+  }
+
   onMounted(() => {
     void loadTodaySets()
     void loadMuscleTrainingTotals()
     void loadTrainingCalendar()
     void loadMuscleLastTrainedAt()
-    currentTimeTimer = window.setInterval(() => {
-      currentTime.value = Date.now()
-      const date = getLocalDate()
-      if (date !== todayDate.value) {
-        todayDate.value = date
-        void loadTodaySets()
-      }
-    }, 60 * 1000)
+    currentTimeTimer = window.setInterval(refreshLocalDay, 60 * 1000)
+    document.addEventListener('visibilitychange', refreshLocalDay)
     window.addEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterSetChange)
   })
 
   onBeforeUnmount(() => {
     if (currentTimeTimer !== undefined) window.clearInterval(currentTimeTimer)
+    document.removeEventListener('visibilitychange', refreshLocalDay)
     window.removeEventListener(TRAINING_DATA_SYNCED_EVENT, refreshAfterSetChange)
   })
 

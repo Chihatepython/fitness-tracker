@@ -6,6 +6,7 @@ import AddSetDialog from '@/components/AddSetDialog.vue'
 import CloudSyncCard from '@/components/CloudSyncCard.vue'
 import MuscleVolumeCard from '@/components/MuscleVolumeCard.vue'
 import TodayMuscleCard from '@/components/TodayMuscleCard.vue'
+import TodayPlanPicker from '@/components/TodayPlanPicker.vue'
 import TodayRecordsCard from '@/components/TodayRecordsCard.vue'
 import TrainingCalendarCard from '@/components/TrainingCalendarCard.vue'
 import { useTrainingDashboard } from '@/composables/useTrainingDashboard'
@@ -59,7 +60,7 @@ const {
   exportTrainingRecords,
   importTrainingRecords,
 } = useTrainingDashboard()
-const { plannedExercises, warning: todayPlanWarning } = useTodayPlan(
+const { plannedExercises, warning: todayPlanWarning, selection, applyDay } = useTodayPlan(
   computed(() => activeTab.value === 'today'),
   todayDate,
 )
@@ -188,10 +189,21 @@ async function checkForUpdate(): Promise<void> {
         :plan-warning="todayPlanWarning"
         @edit-set="(trainingSet, groupNumber) => addSetDialog?.openEditor(trainingSet, groupNumber)"
         @add-planned-set="addSetDialog?.open($event)"
-      />
+      >
+        <template #action>
+          <TodayPlanPicker
+            v-if="selection"
+            :key="selection.key + selection.scope"
+            :selection="selection"
+            :count="todaySets.length"
+            @apply="applyDay"
+          />
+        </template>
+      </TodayRecordsCard>
 
       <TodayMuscleCard
         :rows="todayWorkout.muscleRows"
+        :show-plan="todayWorkout.hasPlan"
         :is-loading="isLoadingTodaySets"
         :error="todaySetsError"
       />

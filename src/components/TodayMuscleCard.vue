@@ -4,6 +4,7 @@ import type { TodayWorkout } from '@/domain/todayWorkout'
 
 defineProps<{
   rows: TodayWorkout['muscleRows']
+  showPlan: boolean
   isLoading: boolean
   error: string
 }>()
@@ -24,7 +25,7 @@ defineProps<{
             <tr>
               <th scope="col">肌束</th>
               <th scope="col">完成</th>
-              <th scope="col">计划</th>
+              <th v-if="showPlan" scope="col">计划</th>
             </tr>
           </thead>
           <tbody>
@@ -48,7 +49,7 @@ defineProps<{
                   <template v-if="!row.planned">计划外</template>
                 </small>
               </td>
-              <td class="muscle-board-value planned">
+              <td v-if="showPlan" class="muscle-board-value planned">
                 {{ row.planned ? formatWeightedSetCount(row.planned) : '—' }}
               </td>
             </tr>
