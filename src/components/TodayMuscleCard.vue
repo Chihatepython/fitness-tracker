@@ -37,17 +37,7 @@ defineProps<{
             >
               <th scope="row" class="muscle-board-name">{{ row.muscle }}</th>
               <td class="muscle-board-value">
-                <span v-if="row.planned || !row.extra">{{
-                  formatWeightedSetCount(row.completed)
-                }}</span>
-                <small
-                  v-if="row.extra"
-                  class="extra"
-                  :aria-label="`额外贡献 ${formatWeightedSetCount(row.extra)} 加权组`"
-                >
-                  {{ row.planned ? '+' : '' }}{{ formatWeightedSetCount(row.extra) }}
-                  <template v-if="!row.planned">计划外</template>
-                </small>
+                {{ formatWeightedSetCount(row.completed + row.extra) }}
               </td>
               <td v-if="showPlan" class="muscle-board-value planned">
                 {{ row.planned ? formatWeightedSetCount(row.planned) : '—' }}
@@ -90,12 +80,6 @@ tbody tr + tr {
 
 .today-muscle-table .planned {
   color: var(--muscle-board-plan-ink);
-}
-
-.extra {
-  margin-inline-start: 3px;
-  color: #785831;
-  font-size: var(--text-caption);
 }
 
 .muscle-empty {
