@@ -4,8 +4,8 @@ import { RouterLink, useRoute } from 'vue-router'
 const route = useRoute()
 const tabs = [
   { id: 'today', label: '今天', to: 'home' },
-  { id: 'plan', label: '计划', to: 'weekly-plan' },
   { id: 'data', label: '数据', to: 'training-data' },
+  { id: 'plan', label: '计划', to: 'weekly-plan' },
   { id: 'me', label: '我的', to: 'profile' },
 ] as const
 </script>
